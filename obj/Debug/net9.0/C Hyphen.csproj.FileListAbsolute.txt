@@ -1,0 +1,28 @@
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/obj/Debug/net9.0/C Hyphen.GeneratedMSBuildEditorConfig.editorconfig
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/obj/Debug/net9.0/C Hyphen.AssemblyInfoInputs.cache
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/obj/Debug/net9.0/C Hyphen.AssemblyInfo.cs
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/obj/Debug/net9.0/C Hyphen.csproj.CoreCompileInputs.cache
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/bin/Debug/net9.0/C Hyphen
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/bin/Debug/net9.0/C Hyphen.deps.json
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/bin/Debug/net9.0/C Hyphen.runtimeconfig.json
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/bin/Debug/net9.0/C Hyphen.dll
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/bin/Debug/net9.0/C Hyphen.pdb
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/obj/Debug/net9.0/C Hyphen.dll
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/obj/Debug/net9.0/refint/C Hyphen.dll
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/obj/Debug/net9.0/C Hyphen.pdb
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/obj/Debug/net9.0/C Hyphen.genruntimeconfig.cache
+/Users/cyrusadibian/RiderProjects/C Hyphen/C Hyphen/obj/Debug/net9.0/ref/C Hyphen.dll
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/bin/Debug/net9.0/C Hyphen
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/bin/Debug/net9.0/C Hyphen.deps.json
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/bin/Debug/net9.0/C Hyphen.runtimeconfig.json
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/bin/Debug/net9.0/C Hyphen.dll
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/bin/Debug/net9.0/C Hyphen.pdb
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.GeneratedMSBuildEditorConfig.editorconfig
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.AssemblyInfoInputs.cache
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.AssemblyInfo.cs
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.csproj.CoreCompileInputs.cache
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.dll
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/refint/C Hyphen.dll
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.pdb
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.genruntimeconfig.cache
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/ref/C Hyphen.dll
