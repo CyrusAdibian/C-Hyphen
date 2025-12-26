@@ -33,7 +33,7 @@ public class TokenStream
 
     public bool IsAtEnd() => _position >= _tokens.Count;
 
-    // Return the most recently consumed token (or null if at start)
+    
     public Token? Previous()
     {
         int idx = _position - 1;

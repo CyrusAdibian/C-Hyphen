@@ -6,10 +6,10 @@ public class Token
 
     public TokenType Type { get; }
     public string Value { get; }
-    // start position
+    
     public int Line { get; }
     public int Column { get; }
-    // end position (inclusive). When unavailable, mirrors start position.
+    
     public int EndLine { get; }
     public int EndColumn { get; }
 

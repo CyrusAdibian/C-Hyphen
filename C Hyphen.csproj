@@ -6,6 +6,14 @@
         <RootNamespace>C_Hyphen</RootNamespace>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
+        <!-- Packaging as a .NET global tool -->
+        <PackageId>c-hyphen</PackageId>
+        <Version>0.1.0</Version>
+        <Authors>cyrus</Authors>
+        <Description>CLI for the C-Hyphen language (REPL, lexer, parser, diagnostics).</Description>
+        <PackAsTool>true</PackAsTool>
+        <ToolCommandName>c-hyphen</ToolCommandName>
+        <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     </PropertyGroup>
 
         <ItemGroup>

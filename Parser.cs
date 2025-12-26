@@ -5,13 +5,14 @@ using System.IO;
 
 namespace C_Hyphen
 {
-    // Advanced parser: builds a small AST and prints it.
+    
     public class Parser
     {
         private readonly TokenStream _ts;
+        private readonly string? _source;
         private static readonly HashSet<string> TypeKeywords = TokenDictionaries.Keywords;
         
-        // Helper: set node end range from most recently consumed token
+        
         private void SetEndFromPrevious(Node n)
         {
             var prev = _ts.Previous();
@@ -25,7 +26,7 @@ namespace C_Hyphen
             }
         }
         
-        // Helper: try to consume expected token, otherwise report error and return null
+        
         private Token? Expect(TokenType type, string? value = null, string? message = null)
         {
             var p = _ts.Peek();
@@ -33,7 +34,7 @@ namespace C_Hyphen
             {
                 return _ts.Next();
             }
-            // didn't match: report error and return null
+            
             Error(message ?? $"expected {(value ?? type.ToString())}", p);
             return null;
         }
@@ -45,6 +46,22 @@ namespace C_Hyphen
 
             if (TokenDictionaries.Keywords.Contains(t.Value))
             {
+                
+                if (t.Value == "public" || t.Value == "private" || t.Value == "protected" || t.Value == "static" || t.Value == "abstract" || t.Value == "final" || t.Value == "async" || t.Value == "const" || t.Value == "mut")
+                {
+                    var mods = ParseModifiers();
+                    var next = _ts.Peek();
+                    if (next == null) return null;
+                    if (next.Value == "class") return ParseClass(mods);
+                    if (next.Value == "function" || next.Value == "func") return ParseFunctionLike(mods);
+                    if (TokenDictionaries.Keywords.Contains(next.Value) && (next.Value == "int" || next.Value == "float" || next.Value == "double" || next.Value == "char" || next.Value == "void"))
+                    {
+                        
+                        return ParseDeclarationWithModifiers(mods);
+                    }
+                    
+                }
+
                 switch (t.Value)
                 {
                     case "if": return ParseIf();
@@ -52,27 +69,58 @@ namespace C_Hyphen
                     case "for": return ParseFor();
                     case "do": return ParseDoWhile();
                     case "return": return ParseReturn();
-                    case "int":
-                    case "float":
-                    case "double":
-                    case "char":
-                    case "void":
+                    case "break": return ParseBreak();
+                    case "continue": return ParseContinue();
+                    case "switch": return ParseSwitch();
+                    case "try": return ParseTry();
+                    case "throw": return ParseThrow();
+                    case "class": return ParseClass(null);
+                    case "import": return ParseImport();
+                    case "package": return ParseImport();
+                    case "const":
+                    case "var":
+                    case "let":
+                    return ParseVarLike();
+                    case "function":
+                    case "func":
+                        return ParseFunctionLike(null);
+                          case "int":
+                          case "long":
+                          case "short":
+                          case "byte":
+                          case "uint":
+                          case "ulong":
+                          case "ushort":
+                          case "sbyte":
+                          case "float":
+                          case "double":
+                          case "decimal":
+                          case "char":
+                          case "character":
+                          case "void":
+                          case "string":
+                          case "text":
+                          case "bool":
+                          case "boolean":
+                          case "Any":
+                          case "object":
+                          case "dynamic":
                         return ParseDeclaration();
                 }
             }
 
             if (t.Value == "{") return ParseBlock();
 
-            // expression statement or function call
+            
             var expr = ParseExpression();
-            // optional trailing semicolon
+            
             var _p1 = _ts.Peek(); if (_p1 != null && _p1.Value == ";") _ts.Next();
             return new ExprStmt(expr ?? new LiteralExpr("<error>"));
         }
 
         private Stmt? ParseBlock()
         {
-            // consume '{'
+            
             _ts.Match(TokenType.Punctuator, "{");
             var stmts = new List<Stmt>();
             while (true)
@@ -88,11 +136,12 @@ namespace C_Hyphen
             if (stmts.Count > 0) { block.Line = stmts[0].Line; block.Column = stmts[0].Column; }
             SetEndFromPrevious(block);
             return block;
+            
         }
 
         private Stmt? ParseIf()
         {
-            var ifTok = _ts.Next(); // consume 'if'
+            var ifTok = _ts.Next(); 
             if (!_ts.Match(TokenType.Punctuator, "(")) { Error("expected '(' after if", _ts.Peek()); Synchronize(); return null; }
             var cond = ParseExpression();
             if (!_ts.Match(TokenType.Punctuator, ")")) { Error("expected ')' after if condition", _ts.Peek()); Synchronize(); }
@@ -110,9 +159,27 @@ namespace C_Hyphen
             return ifnode;
         }
 
+        
+        private List<string> ParseModifiers()
+        {
+            var mods = new List<string>();
+            while (true)
+            {
+                var p = _ts.Peek();
+                if (p == null) break;
+                switch (p.Value)
+                {
+                    case "public": case "private": case "protected": case "static": case "abstract": case "final": case "async": case "const": case "mut":
+                        mods.Add(p.Value); _ts.Next(); break;
+                    default: return mods;
+                }
+            }
+            return mods;
+        }
+
         private Stmt? ParseWhile()
         {
-            var whileTok = _ts.Next(); // consume 'while'
+            var whileTok = _ts.Next(); 
             _ts.Match(TokenType.Punctuator, "(");
             var cond = ParseExpression();
             _ts.Match(TokenType.Punctuator, ")");
@@ -125,10 +192,10 @@ namespace C_Hyphen
 
         private Stmt? ParseFor()
         {
-            var forTok = _ts.Next(); // consume 'for'
+            var forTok = _ts.Next(); 
             _ts.Match(TokenType.Punctuator, "(");
 
-            // init: declaration or expression or empty
+            
             Stmt? init = null;
             var _peekInit = _ts.Peek();
             if (_peekInit != null && _peekInit.Value != ";")
@@ -147,11 +214,11 @@ namespace C_Hyphen
             }
             else
             {
-                // consume ';'
+                
                 if (_ts.Peek()?.Value == ";") _ts.Next();
             }
 
-            // condition
+            
             Expr? cond = null;
             var _peekCond = _ts.Peek();
             if (_peekCond != null && _peekCond.Value != ";")
@@ -160,7 +227,7 @@ namespace C_Hyphen
             }
             _ts.Match(TokenType.Punctuator, ";");
 
-            // iterator
+            
             Expr? iter = null;
             var _peekIter = _ts.Peek();
             if (_peekIter != null && _peekIter.Value != ")")
@@ -178,7 +245,7 @@ namespace C_Hyphen
 
         private Stmt? ParseDoWhile()
         {
-            var doTok = _ts.Next(); // consume 'do'
+            var doTok = _ts.Next(); 
             var body = ParseStatement();
             var _p5 = _ts.Peek();
             if (_p5 != null && _p5.Value == "while")
@@ -200,17 +267,34 @@ namespace C_Hyphen
 
         private void Error(string message, Token? token)
         {
+            
             Console.ForegroundColor = ConsoleColor.Red;
             if (token == null)
                 Console.WriteLine($"Error: {message} (at end of input)");
             else
                 Console.WriteLine($"Error: {message} at {token.Line}:{token.Column} -> '{token.Value}'");
+
+            if (_source != null && token != null && token.Line > 0)
+            {
+                var lines = _source.Split(new[] { '\n' });
+                int idx = Math.Max(0, token.Line - 1);
+                if (idx < lines.Length)
+                {
+                    var srcLine = lines[idx].Replace("\r", "");
+                    Console.WriteLine(srcLine);
+                    int caretPos = Math.Max(0, token.Column - 1);
+                    if (caretPos > srcLine.Length) caretPos = srcLine.Length;
+                    Console.WriteLine(new string(' ', caretPos) + "^");
+                }
+            }
+
             Console.ResetColor();
+            throw new ParseException(message, token?.Line ?? 0, token?.Column ?? 0, token?.Value);
         }
 
         private void Synchronize()
         {
-            // simple sync: advance until semicolon or closing brace or end
+            
             var syncKeywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "int","float","double","char","void","if","for","while","do","return","else"
@@ -223,8 +307,8 @@ namespace C_Hyphen
                 if (t.Value == ";" || t.Value == "}") break;
                 if (t.Type == TokenType.Keyword && syncKeywords.Contains(t.Value))
                 {
-                    // step back one so caller can reprocess this token
-                    // our TokenStream doesn't support rewind, so approximate by stopping here
+                    
+                    
                     break;
                 }
             }
@@ -232,7 +316,7 @@ namespace C_Hyphen
 
         private Stmt? ParseReturn()
         {
-            var retTok = _ts.Next(); // consume 'return'
+            var retTok = _ts.Next(); 
             var expr = ParseExpression();
             var _p7 = _ts.Peek(); if (_p7 != null && _p7.Value == ";") _ts.Next();
             var rs = new ReturnStmt(expr ?? new LiteralExpr("<null>"));
@@ -241,20 +325,220 @@ namespace C_Hyphen
             return rs;
         }
 
-        private Stmt? ParseDeclaration()
+        private Stmt? ParseBreak()
         {
-            // simple variable declaration: 'type ident [= expr] ;'
+            var t = _ts.Next();
+            var s = new OtherStmt("break", "");
+            if (t != null) { s.Line = t.Line; s.Column = t.Column; }
+            var _p = _ts.Peek(); if (_p != null && _p.Value == ";") _ts.Next();
+            SetEndFromPrevious(s);
+            return s;
+        }
+
+        private Stmt? ParseContinue()
+        {
+            var t = _ts.Next();
+            var s = new OtherStmt("continue", "");
+            if (t != null) { s.Line = t.Line; s.Column = t.Column; }
+            var _p = _ts.Peek(); if (_p != null && _p.Value == ";") _ts.Next();
+            SetEndFromPrevious(s);
+            return s;
+        }
+
+        private Stmt? ParseSwitch()
+        {
+            var tk = _ts.Next();
+            
+            if (!_ts.Match(TokenType.Punctuator, "(")) { Error("expected '(' after switch", _ts.Peek()); Synchronize(); return null; }
+            var expr = ParseExpression();
+            if (!_ts.Match(TokenType.Punctuator, ")")) { Error("expected ')' after switch expression", _ts.Peek()); Synchronize(); }
+
+            if (!_ts.Match(TokenType.Punctuator, "{")) { Error("expected '{' to start switch body", _ts.Peek()); Synchronize(); return null; }
+
+            var cases = new List<Stmt>();
+            while (!_ts.IsAtEnd())
+            {
+                var p = _ts.Peek();
+                if (p == null) break;
+                if (p.Value == "}") { _ts.Next(); break; }
+                if (p.Value == "case")
+                {
+                    _ts.Next();
+                    
+                    bool isBinding = false;
+                    string? bindingName = null;
+                    List<string>? bindingNames = null;
+                    Expr? whereExpr = null;
+                    Expr? caseExpr = null;
+                    var next = _ts.Peek();
+                    if (next != null && (next.Value == "let" || next.Value == "var"))
+                    {
+                        isBinding = true; _ts.Next();
+                        
+                        if (_ts.Peek()?.Value == "(")
+                        {
+                            _ts.Next();
+                            bindingNames = new List<string>();
+                            while (_ts.Peek() != null && _ts.Peek()?.Value != ")")
+                            {
+                                var id = _ts.Peek();
+                                if (id != null && id.Type == TokenType.Identifier) { bindingNames.Add(id.Value); _ts.Next(); }
+                                if (_ts.Peek() != null && _ts.Peek()?.Value == ",") _ts.Next();
+                            }
+                            _ts.Match(TokenType.Punctuator, ")");
+                        }
+                        else
+                        {
+                            var id = _ts.Peek(); if (id != null && id.Type == TokenType.Identifier) { bindingName = id.Value; _ts.Next(); }
+                        }
+                        if (_ts.Peek()?.Value == "where") { _ts.Next(); whereExpr = ParseExpression(); }
+                        _ts.Match(TokenType.Punctuator, ":");
+                    }
+                    else
+                    {
+                        caseExpr = ParseExpression();
+                        if (_ts.Peek()?.Value == "where") { _ts.Next(); whereExpr = ParseExpression(); }
+                        _ts.Match(TokenType.Punctuator, ":");
+                    }
+                    var body = new List<Stmt>();
+                    while (!_ts.IsAtEnd())
+                    {
+                        var q = _ts.Peek();
+                        if (q == null) break;
+                        if (q.Value == "case" || q.Value == "default" || q.Value == "}") break;
+                        var st = ParseStatement();
+                        if (st == null) break;
+                        body.Add(st);
+                    }
+                    var cs = new CaseStmt(caseExpr, body, isBinding, bindingName, bindingNames, whereExpr);
+                    if (p != null) { cs.Line = p.Line; cs.Column = p.Column; }
+                    SetEndFromPrevious(cs);
+                    cases.Add(cs);
+                    continue;
+                }
+                if (p.Value == "default")
+                {
+                    _ts.Next();
+                    _ts.Match(TokenType.Punctuator, ":");
+                    var body = new List<Stmt>();
+                    while (!_ts.IsAtEnd())
+                    {
+                        var q = _ts.Peek();
+                        if (q == null) break;
+                        if (q.Value == "case" || q.Value == "default" || q.Value == "}") break;
+                        var st = ParseStatement();
+                        if (st == null) break;
+                        body.Add(st);
+                    }
+                    var cs = new CaseStmt(null, body);
+                    if (p != null) { cs.Line = p.Line; cs.Column = p.Column; }
+                    SetEndFromPrevious(cs);
+                    cases.Add(cs);
+                    continue;
+                }
+                
+                _ts.Next();
+            }
+
+            var s = new SwitchStmt(expr, cases);
+            if (tk != null) { s.Line = tk.Line; s.Column = tk.Column; }
+            SetEndFromPrevious(s);
+            return s;
+        }
+
+        private Stmt? ParseTry()
+        {
+            var tk = _ts.Next();
+            
+            Stmt? tryBody = null;
+            if (_ts.Peek()?.Value == "{") tryBody = ParseBlock();
+
+            var catches = new List<CatchClause>();
+            Stmt? finallyBody = null;
+
+            while (_ts.Peek() != null && (_ts.Peek()?.Value == "catch" || _ts.Peek()?.Value == "finally"))
+            {
+                var k = _ts.Next();
+                if (k == null) break;
+                if (k.Value == "catch")
+                {
+                    string? name = null;
+                    if (_ts.Peek()?.Value == "(")
+                    {
+                        _ts.Next();
+                        var id = _ts.Peek();
+                        if (id != null && id.Type == TokenType.Identifier) { name = id.Value; _ts.Next(); }
+                        _ts.Match(TokenType.Punctuator, ")");
+                    }
+                    Stmt? body = null;
+                    if (_ts.Peek()?.Value == "{") body = ParseBlock();
+                    catches.Add(new CatchClause(name, body));
+                    continue;
+                }
+                if (k.Value == "finally")
+                {
+                    if (_ts.Peek()?.Value == "{") finallyBody = ParseBlock();
+                }
+            }
+
+            var s = new TryStmt(tryBody, catches, finallyBody);
+            if (tk != null) { s.Line = tk.Line; s.Column = tk.Column; }
+            SetEndFromPrevious(s);
+            return s;
+        }
+
+        private Stmt? ParseThrow()
+        {
+            var tk = _ts.Next();
+
+            var expr = ParseExpression();
+            var _p = _ts.Peek(); if (_p != null && _p.Value == ";") _ts.Next();
+            var s = new ThrowStmt(expr);
+            if (tk != null) { s.Line = tk.Line; s.Column = tk.Column; }
+            SetEndFromPrevious(s);
+            return s;
+        }
+
+        private Stmt? ParseClass(List<string>? modifiers)
+        {
+            var tk = _ts.Next(); 
+            var nameTok = _ts.Peek();
+            string name = "";
+            if (nameTok != null && nameTok.Type == TokenType.Identifier) { name = nameTok.Value; _ts.Next(); }
+            
+            while (_ts.Peek() != null && _ts.Peek()?.Value != "{") _ts.Next();
+            var members = new List<Stmt>();
+            if (_ts.Peek()?.Value == "{")
+            {
+                _ts.Next(); int depth = 1;
+                while (!_ts.IsAtEnd() && depth > 0)
+                {
+                    var p = _ts.Peek();
+                    if (p == null) break;
+                    if (p.Value == "}") { _ts.Next(); depth--; break; }
+                    var mem = ParseStatement();
+                    if (mem != null) members.Add(mem);
+                    else break;
+                }
+            }
+            var s = new ClassDecl(modifiers, name, members);
+            if (tk != null) { s.Line = tk.Line; s.Column = tk.Column; }
+            SetEndFromPrevious(s);
+            return s;
+        }
+
+        private Stmt? ParseDeclarationWithModifiers(List<string> mods)
+        {
+            
             var typeTok = _ts.Next();
             var idTok = _ts.Peek();
             if (idTok != null && idTok.Type == TokenType.Identifier)
             {
                 _ts.Next();
-                // function definition? lookahead for '('
                 var _la = _ts.Peek();
                 if (_la != null && _la.Value == "(")
                 {
-                    // function declaration/definition: parse parameters and body
-                    _ts.Next(); // consume '('
+                    _ts.Next(); 
                     var parameters = new List<Param>();
                     while (true)
                     {
@@ -278,7 +562,6 @@ namespace C_Hyphen
                     }
                     _ts.Match(TokenType.Punctuator, ")");
 
-                    // parse function body (expect block)
                     Stmt? body = null;
                     var nextTok = _ts.Peek();
                     if (nextTok != null && nextTok.Value == "{")
@@ -290,9 +573,9 @@ namespace C_Hyphen
                         Error("expected function body", nextTok);
                     }
 
-                        var func = new FunctionDecl(typeTok?.Value ?? "<unknown>", idTok.Value, parameters, body, idTok.Line, idTok.Column);
-                        SetEndFromPrevious(func);
-                        return func;
+                    var func = new FunctionDecl(mods, typeTok?.Value ?? "<unknown>", idTok.Value, parameters, body, idTok.Line, idTok.Column);
+                    SetEndFromPrevious(func);
+                    return func;
                 }
 
                 Expr? init = null;
@@ -307,13 +590,136 @@ namespace C_Hyphen
                 SetEndFromPrevious(vdecl);
                 return vdecl;
             }
-            // fallback: treat as expression statement
+            
             var e = ParseExpression();
             var _p8 = _ts.Peek(); if (_p8 != null && _p8.Value == ";") _ts.Next();
             return new ExprStmt(e ?? new LiteralExpr("<error>"));
         }
 
-        // Pratt-style expression parser
+        private Stmt? ParseImport()
+        {
+            var tk = _ts.Next();
+            var content = "";
+            while (_ts.Peek() != null && _ts.Peek()?.Value != ";")
+            {
+                var p = _ts.Next(); if (p == null) break; content += p.Value + " ";
+            }
+            if (_ts.Peek()?.Value == ";") _ts.Next();
+            var s = new ImportDecl(content.Trim());
+            if (tk != null) { s.Line = tk.Line; s.Column = tk.Column; }
+            SetEndFromPrevious(s);
+            return s;
+        }
+
+        private Stmt? ParseVarLike()
+        {
+            var tk = _ts.Next(); 
+            var id = _ts.Peek(); if (id != null && id.Type == TokenType.Identifier) _ts.Next();
+            if (_ts.Peek()?.Value == "=") { _ts.Next(); ParseExpression(); }
+            if (_ts.Peek()?.Value == ";") _ts.Next();
+            var s = new OtherStmt(tk?.Value ?? "var", id?.Value ?? "");
+            if (tk != null) { s.Line = tk.Line; s.Column = tk.Column; }
+            SetEndFromPrevious(s);
+            return s;
+        }
+
+        private Stmt? ParseFunctionLike(List<string>? modifiers)
+        {
+            var tk = _ts.Next(); 
+            var nameTok = _ts.Peek(); if (nameTok != null && nameTok.Type == TokenType.Identifier) _ts.Next();
+            var parameters = new List<Param>();
+            
+            if (_ts.Peek()?.Value == "(") {
+                _ts.Next();
+                while (true)
+                {
+                    var _pk = _ts.Peek(); if (_pk == null || _pk.Value == ")") break;
+                    var pTypeTok = _ts.Next();
+                    if (pTypeTok == null) break;
+                    var pNameTok = _ts.Next();
+                    if (pNameTok == null) break;
+                    parameters.Add(new Param(pTypeTok.Value, pNameTok.Value, pNameTok.Line, pNameTok.Column));
+                    var _pcomma = _ts.Peek(); if (_pcomma != null && _pcomma.Value == ",") _ts.Next();
+                }
+                _ts.Match(TokenType.Punctuator, ")");
+            }
+            
+            Stmt? body = null;
+            if (_ts.Peek()?.Value == "{") body = ParseBlock();
+            var retType = "void";
+            var name = nameTok?.Value ?? "<anon>";
+            var func = new FunctionDecl(modifiers, retType, name, parameters, body, nameTok?.Line ?? 0, nameTok?.Column ?? 0);
+            SetEndFromPrevious(func);
+            return func;
+        }
+
+        private Stmt? ParseDeclaration()
+        {
+            
+            var typeName = ReadTypeName();
+            var idTok = _ts.Peek();
+            if (idTok != null && idTok.Type == TokenType.Identifier)
+            {
+                _ts.Next();
+                
+                var _la = _ts.Peek();
+                if (_la != null && _la.Value == "(")
+                {
+                    
+                    _ts.Next(); 
+                    var parameters = new List<Param>();
+                    while (true)
+                    {
+                        var _pk = _ts.Peek(); if (_pk == null || _pk.Value == ")") break;
+                        var pTypeName = ReadTypeName();
+                        var pNameTok = _ts.Next();
+                        if (pNameTok == null || pNameTok.Type != TokenType.Identifier)
+                        {
+                            Error("expected parameter name", pNameTok);
+                            Synchronize();
+                            break;
+                        }
+                        parameters.Add(new Param(pTypeName, pNameTok!.Value, pNameTok.Line, pNameTok.Column));
+                        var _pcomma = _ts.Peek(); if (_pcomma != null && _pcomma.Value == ",") _ts.Next();
+                    }
+                    _ts.Match(TokenType.Punctuator, ")");
+
+                    
+                    Stmt? body = null;
+                    var nextTok = _ts.Peek();
+                    if (nextTok != null && nextTok.Value == "{")
+                    {
+                        body = ParseBlock();
+                    }
+                    else
+                    {
+                        Error("expected function body", nextTok);
+                    }
+
+                        var func = new FunctionDecl(null, typeName, idTok.Value, parameters, body, idTok.Line, idTok.Column);
+                        SetEndFromPrevious(func);
+                        return func;
+                }
+
+                Expr? init = null;
+                var _peq = _ts.Peek(); if (_peq != null && _peq.Value == "=")
+                {
+                    _ts.Next();
+                    init = ParseExpression();
+                }
+                var _psemi = _ts.Peek(); if (_psemi != null && _psemi.Value == ";") _ts.Next();
+                var vdecl = new VarDecl(typeName, idTok.Value, init);
+                vdecl.Line = idTok.Line; vdecl.Column = idTok.Column; vdecl.EndLine = idTok.EndLine; vdecl.EndColumn = idTok.EndColumn;
+                SetEndFromPrevious(vdecl);
+                return vdecl;
+            }
+            
+            var e = ParseExpression();
+            var _p8 = _ts.Peek(); if (_p8 != null && _p8.Value == ";") _ts.Next();
+            return new ExprStmt(e ?? new LiteralExpr("<error>"));
+        }
+
+        
         private Expr? ParseExpression(int minPrec = 0)
         {
             var left = ParseUnary();
@@ -322,12 +728,12 @@ namespace C_Hyphen
                 var op = _ts.Peek();
                 if (op == null) break;
                 int prec = GetPrecedence(op.Value);
-                // don't treat punctuation/unknown tokens (prec == 0) as operators
+                
                 if (prec == 0 || prec < minPrec) break;
 
-                // handle right-associative assignment
+                
                 bool rightAssoc = op.Value == "=";
-                _ts.Next(); // consume operator
+                _ts.Next(); 
                 int nextMin = rightAssoc ? prec : prec + 1;
                 var right = ParseExpression(nextMin);
                 var bin = new BinaryExpr(op.Value, left ?? new LiteralExpr("<err>"), right ?? new LiteralExpr("<err>"));
@@ -381,7 +787,7 @@ namespace C_Hyphen
             {
                 var id = t.Value;
                 _ts.Next();
-                // function call
+                
                 var _callPeek = _ts.Peek();
                 if (_callPeek != null && _callPeek.Value == "(")
                 {
@@ -407,7 +813,7 @@ namespace C_Hyphen
                 return ident;
             }
 
-            // fallback: consume token and return literal
+            
             _ts.Next();
             var fallback = new LiteralExpr(t.Value);
             fallback.Line = t.Line; fallback.Column = t.Column; fallback.EndLine = t.EndLine; fallback.EndColumn = t.EndColumn;
@@ -417,7 +823,7 @@ namespace C_Hyphen
 
         private int GetPrecedence(string op)
         {
-            // higher number => higher precedence
+            
             return op switch
             {
                 "=" => 1,
@@ -431,13 +837,14 @@ namespace C_Hyphen
             };
         }
 
-        // ctor
-        public Parser(TokenStream ts)
+        
+        public Parser(TokenStream ts, string? source = null)
         {
             _ts = ts;
+            _source = source;
         }
 
-        // parse entire translation unit into a ProgramNode
+        
         public ProgramNode ParseProgram()
         {
             var stmts = new List<Stmt>();
@@ -453,7 +860,22 @@ namespace C_Hyphen
             return prog;
         }
 
-        // Static helpers used by the CLI/tests
+        
+        private string ReadTypeName()
+        {
+            var typeTok = _ts.Peek();
+            if (typeTok == null) return "<unknown>";
+            string typeName = typeTok.Value;
+            _ts.Next();
+            
+            if (_ts.Peek()?.Value == "?")
+            {
+                _ts.Next();
+                typeName += "?";
+            }
+            return typeName;
+        }
+
         public static string ParseTokensToJson(List<Token> tokens)
         {
             var ts = new TokenStream(tokens);
@@ -470,13 +892,13 @@ namespace C_Hyphen
             else Console.WriteLine(json);
         }
 
-        public static ProgramNode? ParseProgramFromTokens(List<Token> tokens)
+        public static ProgramNode? ParseProgramFromTokens(List<Token> tokens, string? source = null)
         {
             var ts = new TokenStream(tokens);
-            var parser = new Parser(ts);
+            var parser = new Parser(ts, source);
             return parser.ParseProgram();
         }
     }
 
-    // AST node classes moved to AstNodes.cs
+    
 }

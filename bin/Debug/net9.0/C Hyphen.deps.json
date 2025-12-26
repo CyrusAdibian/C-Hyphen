@@ -6,7 +6,7 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v9.0": {
-      "C Hyphen/1.0.0": {
+      "C Hyphen/0.1.0": {
         "runtime": {
           "C Hyphen.dll": {}
         }
@@ -14,7 +14,7 @@
     }
   },
   "libraries": {
-    "C Hyphen/1.0.0": {
+    "C Hyphen/0.1.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

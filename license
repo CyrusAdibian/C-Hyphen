@@ -1,0 +1,123 @@
+===============================================================================
+               PROPRIETARY SOURCE-CODE VIEWING LICENSE (V2.0-STRICT)
+                         NON-USAGE / READ-ONLY / NO-DERIVATIVES
+===============================================================================
+      COPYRIGHT © 2025 CYRUS ADIBIAN. ALL GLOBAL RIGHTS EXPRESSLY RESERVED.
+===============================================================================
+
+1. PREAMBLE AND BINDING NATURE
+This Proprietary Source-Code Viewing License (the "License") is a legally 
+binding agreement between you (the "Recipient") and Cyrus Adibian (the "Copyright 
+Holder"). By accessing, viewing, downloading, or inspecting any portion of the 
+Software, you agree to be bound by every term herein. If you do not agree, you 
+must immediately cease access and destroy all local copies.
+
+2. COMPREHENSIVE DEFINITION OF "SOFTWARE"
+The term "Software" shall be interpreted in its broadest possible legal sense 
+to include, but not be limited to:
+    a) CODE: All source code, object code, bytecode, binaries, scripts, 
+       header files, and configuration files.
+    b) INTELLECTUAL ASSETS: Algorithms, mathematical formulas, logic flows, 
+       architectural diagrams, data schemas, and unique programming syntax.
+    c) NON-TEXTUAL ASSETS: All graphics, icons, UI/UX designs, "look and feel," 
+       and audio-visual components.
+    d) AI/ML DATA: Neural network weights, model parameters, training logic, 
+       curated datasets, prompts, and synthetic outputs.
+    e) METADATA: Comments, commit histories, versioning data, and documentation.
+
+3. EXHAUSTIVELY LIMITED PERMISSION
+The Copyright Holder grants the Recipient a personal, temporary, non-exclusive, 
+non-transferable, revocable, and non-sublicensable permission to perform a 
+VISUAL INSPECTION of the Software. This permission is granted strictly for 
+educational review or personal evaluation. 
+
+NO LICENSE IS GRANTED FOR:
+    - Execution, installation, or deployment of the Software.
+    - Modification or alteration of any kind.
+    - Commercial or production use in any environment.
+    - Public display or demonstration.
+
+4. ABSOLUTE AND UNCONDITIONAL PROHIBITIONS
+The Recipient is strictly prohibited from engaging in the following "Restricted 
+Acts." Any such act constitutes willful copyright infringement and 
+misappropriation of trade secrets:
+    a) REPRODUCTION: Copying, duplicating, cloning, or saving the Software 
+       to any storage medium not expressly authorized by the Copyright Holder.
+    b) DERIVATIVES: Creating any work "based upon," "inspired by," or 
+       "substantially similar" to the logic or architecture of the Software.
+    c) AI EXPLOITATION: Using the Software or any portion thereof as input for 
+       Large Language Models (LLMs), machine learning training, or any 
+       generative AI system (including but not limited to GitHub Copilot, 
+       ChatGPT, or proprietary internal models).
+    d) CLEAN-ROOM RE-IMPLEMENTATION: Using knowledge gained from viewing the 
+       Software to create a competing product or "functionally equivalent" 
+       software, regardless of whether the literal code is copied.
+    e) REVERSE ENGINEERING: Decompiling, disassembling, or attempting to 
+       derive the internal logic of any compiled component.
+    f) REDISTRIBUTION: Sharing, mirroring, or publishing the Software via 
+       public repositories (e.g., GitHub, GitLab), private servers, or 
+       physical media.
+
+5. INVOLUNTARY ASSIGNMENT OF UNAUTHORIZED WORKS
+In the event that the Recipient creates any derivative work, modification, 
+improvement, or secondary software based on the viewing of this Software in 
+violation of this License, the Recipient hereby IRREVOCABLY ASSIGNS, TRANSFERS, 
+AND CONVEYS all worldwide rights, titles, and interests in such works (including 
+all intellectual property rights) to Cyrus Adibian immediately upon creation. 
+The Recipient agrees to execute any documents necessary to perfect this 
+ownership transfer.
+
+6. TRADE SECRET PROTECTION AND NON-DISCLOSURE
+The Software contains highly sensitive, confidential information and proprietary 
+trade secrets. The Recipient shall treat the Software with the same degree of 
+care used to protect their own most sensitive information, but no less than 
+reasonable care. Unauthorized disclosure of the Software's internal mechanics 
+is a breach of fiduciary duty.
+
+7. NO IMPLIED RIGHTS OR ESTOPPEL
+Access to the Software is provided as a courtesy for viewing only. No rights 
+are granted by implication, estoppel, or otherwise under any patents, 
+trademarks, or trade secrets. The Copyright Holder’s failure to enforce any 
+provision of this License shall not be construed as a waiver of that provision 
+or any other provision.
+
+8. EQUITABLE RELIEF AND LIQUIDATED DAMAGES
+The Recipient acknowledges that money damages would be insufficient to remedy 
+a breach of this License. The Copyright Holder is entitled to:
+    a) Immediate permanent and preliminary injunctive relief without the 
+       necessity of posting a bond.
+    b) Recovery of all legal fees, court costs, and investigative expenses 
+       incurred in enforcing this License.
+    c) Statutory damages for willful copyright infringement.
+
+9. AUTOMATIC TERMINATION
+This License and the permission to view the Software terminate INSTANTLY and 
+WITHOUT NOTICE upon any breach of these terms. Upon termination, the Recipient 
+must certify in writing the destruction of all materials related to the 
+Software if requested by the Copyright Holder.
+
+10. WARRANTY AND LIABILITY DISCLAIMER
+THE SOFTWARE IS PROVIDED "AS IS" AND "WITH ALL FAULTS." THE COPYRIGHT HOLDER 
+MAKES NO REPRESENTATIONS OR WARRANTIES OF ANY KIND. IN NO EVENT SHALL THE 
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER 
+IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN 
+CONNECTION WITH THE SOFTWARE OR THE VIEWING THEREOF.
+
+11. GOVERNING LAW AND FORUM
+This License shall be governed by and construed in accordance with the laws of 
+the Copyright Holder's home jurisdiction, without regard to conflict of laws. 
+The Recipient consents to the exclusive jurisdiction of the courts located 
+within that jurisdiction for any dispute arising hereunder.
+
+12. SEVERABILITY
+If any provision of this License is held to be unenforceable or invalid, the 
+remaining provisions will continue in full force and effect, and the 
+unenforceable provision shall be reformed to the maximum extent permitted 
+by law to reflect the original intent of the Copyright Holder.
+
+===============================================================================
+DREAD WARNING: UNAUTHORIZED USE, REPRODUCTION, OR DISTRIBUTION OF THIS 
+SOFTWARE IS A VIOLATION OF INTERNATIONAL LAW AND MAY RESULT IN SEVERE CIVIL 
+AND CRIMINAL PENALTIES.
+===============================================================================
+END OF LICENSE

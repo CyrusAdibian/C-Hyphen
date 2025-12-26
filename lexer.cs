@@ -48,6 +48,6 @@ namespace C_Hyphen
 
         
 
-        // Helper methods moved to separate partial files: Lexer.ProcessLxrInsect, Lexer.RunCommand, Lexer.TryMatch
+        
     }
 }

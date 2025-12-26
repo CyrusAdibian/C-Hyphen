@@ -63,12 +63,15 @@ namespace C_Hyphen
 
         public static readonly HashSet<string> Keywords = new()
         {
-            "if", "else", "for", "while", "return", "class", "public", "private", "protected", "static",
-            "void", "int", "float", "double", "bool", "string", "new", "this", "null", "true", "false",
-            "import", "package", "try", "catch", "finally", "throw", "switch", "case", "default", "break",
-            "continue", "Inject", "enum", "interface", "abstract", "final", "const", "var", "let", "cost",
-            "function", "async", "await", "yield", "extends", "implements", "super", "debugger", "mut",
-            "Insert", "func", "IsAsync", "Using", "Any?", "endl"
+            "if","else","for","while","return","class","public","private","protected","static",
+            "void","int","float","double","bool","string","new","this","null","true","false",
+            "import","package","try","catch","finally","throw","switch","case","default","break",
+            "continue","Inject","enum","interface","abstract","final","const","var","let","cost",
+            "function","async","await","yield","extends","implements","super","debugger","mut",
+                "Insert","func","IsAsync","Using","Any","endl", "Unique", "Shared", "System", "out",
+            
+            "long","short","byte","uint","ulong","ushort","sbyte","decimal","char","character",
+            "text","object","dynamic","unit","boolean"
         };
     }
 }

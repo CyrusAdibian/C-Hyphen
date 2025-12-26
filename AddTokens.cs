@@ -28,14 +28,15 @@ namespace C_Hyphen
 
                 string token = TryMatch(input, ref index, out TokenType type, out string? name);
 
-                // update line/column based on consumed token
+                
                 for (int i = 0; i < token.Length; i++)
                 {
                     if (token[i] == '\n') { line++; column = 1; }
                     else column++;
                 }
 
-                Console.WriteLine($"[{type}, {name ?? token}, {token}]");
+                
+                
                 allTokens.Add(new Token(type, token, tokenStartLine, tokenStartColumn));
             }
         }

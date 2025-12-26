@@ -1,1 +1,27 @@
+# Build outputs
+bin/
+obj/
+target/
+
+# Test outputs
+tests/**/bin/
+tests/**/obj/
+
+# OS files
+.DS_Store
+
+# IDE/editor
+.vscode/
+.idea/
+*.iml
+
+# Rider
+.idea/
+
+# NuGet artifacts
+*.nupkg
+project.assets.json
+
+# Misc
+*.log
 /target

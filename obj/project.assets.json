@@ -11,10 +11,10 @@
     "/Users/cyrusadibian/.nuget/packages/": {}
   },
   "project": {
-    "version": "1.0.0",
+    "version": "0.1.0",
     "restore": {
       "projectUniqueName": "/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/C Hyphen.csproj",
-      "projectName": "C Hyphen",
+      "projectName": "c-hyphen",
       "projectPath": "/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/C Hyphen.csproj",
       "packagesPath": "/Users/cyrusadibian/.nuget/packages/",
       "outputPath": "/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/",
