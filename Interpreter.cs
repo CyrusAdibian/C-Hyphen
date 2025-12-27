@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace C_Hyphen
 {
@@ -15,9 +16,52 @@ namespace C_Hyphen
             private readonly Dictionary<string, object?> _vars = new();
             private readonly Dictionary<string, string> _types = new(); 
             private readonly Dictionary<string, FunctionDecl> _functions = new();
+            private readonly Dictionary<string, ClassInfo> _classes = new(StringComparer.OrdinalIgnoreCase);
+            private readonly HashSet<string> _loadedImports = new(StringComparer.OrdinalIgnoreCase);
+            private readonly HashSet<string> _consts = new(StringComparer.OrdinalIgnoreCase);
+            private readonly string[]? _sourceLines;
+            private readonly Stack<ClassInfo?> _classStack = new();
+            private static readonly MathMarker _mathMarker = new();
+
+            private sealed class MathMarker { }
+
+            public Interpreter(string? source = null)
+            {
+                _sourceLines = string.IsNullOrEmpty(source) ? null : source.Replace("\r", "").Split('\n');
+            }
 
             public void Run(ProgramNode prog)
             {
+                
+                foreach (var s in prog.Statements)
+                {
+                    if (s is ClassDecl cd && !string.IsNullOrEmpty(cd.Name))
+                    {
+                        var ci = new ClassInfo(cd);
+                        _classes[cd.Name] = ci;
+                    }
+                }
+
+                
+                foreach (var ci in _classes.Values)
+                {
+                    _classStack.Push(ci);
+                    foreach (var f in ci.Fields)
+                    {
+                        if (!f.Modifiers.Contains("static")) continue;
+                        if (f.Init != null)
+                        {
+                            var val = EvalExpr(f.Init);
+                            ci.SetStatic(f.Name, ConvertToDeclaredType(val, f.TypeName));
+                        }
+                        else if (f.ArraySize.HasValue)
+                        {
+                            ci.SetStatic(f.Name, new object?[f.ArraySize.Value]);
+                        }
+                    }
+                    _classStack.Pop();
+                }
+
                 foreach (var s in prog.Statements)
                 {
                     if (s is FunctionDecl fd)
@@ -25,6 +69,7 @@ namespace C_Hyphen
                         if (!string.IsNullOrEmpty(fd.Name)) _functions[fd.Name] = fd;
                         continue;
                     }
+                    if (s is ClassDecl) continue;
                     ExecuteStmt(s);
                 }
             }
@@ -41,7 +86,11 @@ namespace C_Hyphen
                         if (v.Init != null) val = EvalExpr(v.Init);
                         
                         if (!string.IsNullOrEmpty(v.TypeName)) _types[v.Name] = v.TypeName;
-                        _vars[v.Name] = ConvertToDeclaredType(val, v.TypeName);
+                        if (v.IsConst) _consts.Add(v.Name);
+                        if (v.ArraySize.HasValue && v.Init == null)
+                            _vars[v.Name] = new object?[v.ArraySize.Value];
+                        else
+                            _vars[v.Name] = ConvertToDeclaredType(val, v.TypeName);
                         break;
                     case ExprStmt es:
                         if (es.Expression != null) EvalExpr(es.Expression);
@@ -94,11 +143,37 @@ namespace C_Hyphen
                         {
                             if (o.Kind == "break") throw new BreakException();
                             if (o.Kind == "continue") throw new ContinueException();
+                            if (o.Kind == "debugger")
+                            {
+                                Console.ForegroundColor = ConsoleColor.Yellow;
+                                Console.WriteLine($"[debugger] at {o.Line}:{o.Column}");
+                                if (_sourceLines != null && o.Line > 0 && o.Line <= _sourceLines.Length)
+                                {
+                                    var lineText = _sourceLines[o.Line - 1];
+                                    Console.WriteLine(lineText);
+                                    int caret = Math.Max(0, Math.Min(o.Column - 1, lineText.Length));
+                                    Console.WriteLine(new string(' ', caret) + "^");
+                                }
+                                Console.WriteLine("Current variables:");
+                                foreach (var kv in _vars) Console.WriteLine($"  {kv.Key} = {kv.Value}");
+                                Console.ResetColor();
+                            }
+                            if (o.Kind == "yield")
+                            {
+                                Console.ForegroundColor = ConsoleColor.Yellow;
+                                Console.WriteLine($"[yield] at {o.Line}:{o.Column}");
+                                Console.ResetColor();
+                            }
                         }
                         break;
                     case ClassDecl _:
-                    case ImportDecl _:
-                    case EnumDecl _:
+                        break;
+                    case EnumDecl ed:
+                        ExecuteEnum(ed);
+                        break;
+                    case ImportDecl imp:
+                        ExecuteImport(imp);
+                        break;
                     case InterfaceDecl _:
                         break;
                     case SwitchStmt sw:
@@ -204,41 +279,97 @@ namespace C_Hyphen
                 }
             }
 
-            private object? EvalExpr(Expr e)
+        private object? EvalExpr(Expr e)
+        {
+            switch (e)
             {
-                switch (e)
-                {
-                    case LiteralExpr lit:
-                        return ParseLiteral(lit.Value);
-                    case IdentifierExpr id:
-                        if (_vars.TryGetValue(id.Name, out var v)) return v;
-                        throw new RuntimeException($"Undefined variable '{id.Name}'", id.Line, id.Column);
-                    case BinaryExpr b:
-                        if (b.Op == "=")
+                case LiteralExpr lit:
+                    return ParseLiteral(lit.Value);
+                case IdentifierExpr id:
+                    if (_vars.TryGetValue(id.Name, out var v)) return v;
+                    if (_vars.TryGetValue("this", out var th) && th is InstanceValue inst)
+                    {
+                        if (!inst.Class.IsStatic(id.Name) && inst.InstanceFields.TryGetValue(id.Name, out var fv)) return fv;
+                        var sv = inst.Class.GetStatic(id.Name);
+                        if (sv.found) return sv.value;
+                    }
+                    var currentClass = _classStack.Count > 0 ? _classStack.Peek() : null;
+                    if (currentClass != null)
+                    {
+                        var sv = currentClass.GetStatic(id.Name);
+                        if (sv.found) return sv.value;
+                    }
+                    if (_classes.TryGetValue(id.Name, out var ci)) return ci;
+                    if (string.Equals(id.Name, "Math", StringComparison.OrdinalIgnoreCase) || string.Equals(id.Name, "System.Math", StringComparison.OrdinalIgnoreCase))
+                        return _mathMarker;
+                    throw new RuntimeException($"Undefined variable '{id.Name}'", id.Line, id.Column);
+                case BinaryExpr b:
+                    if (b.Op == "=")
+                    {
+                        if (b.Left is IdentifierExpr ident)
                         {
-                            if (b.Left is IdentifierExpr ident)
+                            if (_consts.Contains(ident.Name))
+                                throw new RuntimeException($"Cannot assign to const '{ident.Name}'", ident.Line, ident.Column);
+                            var rval = EvalExpr(b.Right);
+
+                            if (_vars.TryGetValue("this", out var thisVal) && thisVal is InstanceValue thisInst)
                             {
-                                var rval = EvalExpr(b.Right);
-                                if (_types.TryGetValue(ident.Name, out var declared))
-                                    _vars[ident.Name] = ConvertToDeclaredType(rval, declared);
-                                else
-                                    _vars[ident.Name] = rval;
-                                return rval;
+                                var field = thisInst.Class.FindField(ident.Name);
+                                if (field != null && !field.Modifiers.Contains("static"))
+                                {
+                                    thisInst.InstanceFields[ident.Name] = ConvertToDeclaredType(rval, field.TypeName);
+                                    return rval;
+                                }
+                                if (thisInst.Class.IsStatic(ident.Name))
+                                {
+                                    thisInst.Class.SetStatic(ident.Name, rval);
+                                    return rval;
+                                }
                             }
-                            return null;
+                            else
+                            {
+                                var classCtxAssign = _classStack.Count > 0 ? _classStack.Peek() : null;
+                                if (classCtxAssign != null && classCtxAssign.IsStatic(ident.Name))
+                                {
+                                    classCtxAssign.SetStatic(ident.Name, rval);
+                                    return rval;
+                                }
+                            }
+
+                            if (_types.TryGetValue(ident.Name, out var declared))
+                                _vars[ident.Name] = ConvertToDeclaredType(rval, declared);
+                            else
+                                _vars[ident.Name] = rval;
+                            return rval;
                         }
-                        var left = EvalExpr(b.Left);
-                        var right = EvalExpr(b.Right);
-                        return EvalBinary(b.Op, left, right);
+                        if (b.Left is MemberAccessExpr ma)
+                        {
+                            return AssignMember(ma, EvalExpr(b.Right));
+                        }
+                        if (b.Left is IndexExpr ie)
+                        {
+                            return AssignIndex(ie, EvalExpr(b.Right));
+                        }
+                        return null;
+                    }
+                    var left = EvalExpr(b.Left);
+                    var right = EvalExpr(b.Right);
+                    return EvalBinary(b.Op, left, right);
                     case UnaryExpr u:
                         var o = EvalExpr(u.Operand);
                         return EvalUnary(u.Op, o);
-                    case CallExpr call:
-                        return EvalCall(call);
-                    default:
-                        return null;
-                }
+                case CallExpr call:
+                    return EvalCall(call);
+                case MemberAccessExpr ma:
+                    return EvalMemberAccess(ma);
+                case NewExpr ne:
+                    return CreateInstance(ne.TypeName, e.Line, e.Column);
+                case IndexExpr ie:
+                    return EvalIndex(ie);
+                default:
+                    return null;
             }
+        }
 
             private object? EvalCall(CallExpr call)
             {
@@ -262,63 +393,111 @@ namespace C_Hyphen
                     return null;
                 }
                 
+                if (call.Target != null)
+                {
+                    var targetVal = EvalExpr(call.Target);
+                    if (targetVal is ClassInfo ciForStatic)
+                    {
+                        var m = ciForStatic.FindMethod(call.Callee, true);
+                        if (m == null) throw new RuntimeException($"Undefined static method '{call.Callee}' on '{ciForStatic.Name}'", call.Line, call.Column);
+                        return InvokeMethod(m, null, call, ciForStatic);
+                    }
+                    if (targetVal is InstanceValue inst)
+                    {
+                        var m = inst.Class.FindMethod(call.Callee, false);
+                        if (m == null) throw new RuntimeException($"Undefined method '{call.Callee}' on '{inst.Class.Name}'", call.Line, call.Column);
+                        return InvokeMethod(m, inst, call, inst.Class);
+                    }
+                    if (targetVal is MathMarker)
+                    {
+                        return EvalMath(call);
+                    }
+                    throw new RuntimeException($"Cannot call '{call.Callee}' on target", call.Line, call.Column);
+                }
+
+                var currentClass = _classStack.Count > 0 ? _classStack.Peek() : null;
+                if (currentClass != null)
+                {
+                    var method = currentClass.FindMethod(call.Callee, false);
+                    if (method != null)
+                    {
+                        InstanceValue? thisInst = null;
+                        if (_vars.TryGetValue("this", out var tv) && tv is InstanceValue iv) thisInst = iv;
+                        if (method.Modifiers != null && method.Modifiers.Contains("static")) thisInst = null;
+                        return InvokeMethod(method, thisInst, call, currentClass);
+                    }
+                }
                 if (_functions.TryGetValue(call.Callee, out var fd))
                 {
-                    var args = new Dictionary<string, object?>();
-                    for (int i = 0; i < fd.Parameters.Count && i < call.Args.Count; i++)
-                    {
-                        var raw = EvalExpr(call.Args[i]);
-                        args[fd.Parameters[i].Name] = ConvertToDeclaredType(raw, fd.Parameters[i].TypeName);
-                    }
-                    var savedVars = new Dictionary<string, object?>(_vars);
-                        var savedTypes = new Dictionary<string, string>(_types);
-                    try
-                    {
-                        foreach (var kv in args) _vars[kv.Key] = kv.Value;
-                        foreach (var kv in args) if (fd.Parameters.Find(p=>p.Name==kv.Key) is Param pp) _types[kv.Key]=pp.TypeName;
-                        ExecuteStmt(fd.Body!);
-                    }
-                    catch (ReturnException rex)
-                    {
-                        _vars.Clear();
-                        foreach (var kv in savedVars) _vars[kv.Key] = kv.Value;
-                        _types.Clear();
-                        foreach (var kv in savedTypes) _types[kv.Key] = kv.Value;
-                        return rex.Value;
-                    }
+                    return InvokeMethod(fd, null, call, null);
+                }
+                throw new RuntimeException($"Undefined function '{call.Callee}'", call.Line, call.Column);
+            }
+
+            private object? InvokeMethod(FunctionDecl fd, InstanceValue? instance, CallExpr call, ClassInfo? classCtx)
+            {
+                bool isStatic = fd.Modifiers != null && fd.Modifiers.Contains("static");
+                if (instance == null && !isStatic) throw new RuntimeException($"Method '{fd.Name}' is not static", call.Line, call.Column);
+                if (instance != null && isStatic) throw new RuntimeException($"Static method '{fd.Name}' cannot be called on instance", call.Line, call.Column);
+
+                var args = new Dictionary<string, object?>();
+                for (int i = 0; i < fd.Parameters.Count && i < call.Args.Count; i++)
+                {
+                    var raw = EvalExpr(call.Args[i]);
+                    args[fd.Parameters[i].Name] = ConvertToDeclaredType(raw, fd.Parameters[i].TypeName);
+                }
+                var savedVars = new Dictionary<string, object?>(_vars);
+                var savedTypes = new Dictionary<string, string>(_types);
+                try
+                {
+                    if (instance != null) _vars["this"] = instance;
+                    if (classCtx != null) _classStack.Push(classCtx);
+                    foreach (var kv in args) _vars[kv.Key] = kv.Value;
+                    foreach (var kv in args) if (fd.Parameters.Find(p=>p.Name==kv.Key) is Param pp) _types[kv.Key]=pp.TypeName;
+                    ExecuteStmt(fd.Body!);
+                }
+                catch (ReturnException rex)
+                {
                     _vars.Clear();
                     foreach (var kv in savedVars) _vars[kv.Key] = kv.Value;
                     _types.Clear();
                     foreach (var kv in savedTypes) _types[kv.Key] = kv.Value;
-                    return null;
+                    if (classCtx != null) _classStack.Pop();
+                    return rex.Value;
                 }
-                throw new RuntimeException($"Undefined function '{call.Callee}'", call.Line, call.Column);
+                _vars.Clear();
+                foreach (var kv in savedVars) _vars[kv.Key] = kv.Value;
+                _types.Clear();
+                foreach (var kv in savedTypes) _types[kv.Key] = kv.Value;
+                if (classCtx != null) _classStack.Pop();
+                return null;
             }
 
             private object? ConvertToDeclaredType(object? val, string typeName)
             {
                 if (string.IsNullOrEmpty(typeName)) return val;
-                var t = typeName.Trim().ToLowerInvariant();
+                var tRaw = typeName.Trim();
+                bool nullable = tRaw.EndsWith("?");
+                var t = nullable ? tRaw.Substring(0, tRaw.Length - 1).ToLowerInvariant() : tRaw.ToLowerInvariant();
+
+                if (nullable && val == null) return null;
                 try
                 {
                     switch (t)
                     {
-                        
-                        case "int":
-                        case "long":
-                        case "short":
-                        case "byte":
-                        case "uint":
-                        case "ulong":
-                        case "ushort":
-                        case "sbyte":
-                            return ToLong(val);
-                        
-                        case "double":
-                        case "float":
-                        case "decimal":
-                            return ToDouble(val);
-                        
+                        case "byte": return (byte)ToLong(val);
+                        case "sbyte": return (sbyte)ToLong(val);
+                        case "short": return (short)ToLong(val);
+                        case "ushort": return (ushort)ToLong(val);
+                        case "int": return (int)ToLong(val);
+                        case "uint": return (uint)ToLong(val);
+                        case "long": return ToLong(val);
+                        case "ulong": return (ulong)ToLong(val);
+
+                        case "double": return ToDouble(val);
+                        case "float": return (float)ToDouble(val);
+                        case "decimal": return (decimal)ToDouble(val);
+
                         case "bool":
                         case "boolean":
                             return ToBool(val);
@@ -354,6 +533,152 @@ namespace C_Hyphen
                 }
             }
 
+            private void ExecuteImport(ImportDecl imp)
+            {
+                var rawPath = imp.Path.Trim();
+                if (rawPath.StartsWith("\"") && rawPath.EndsWith("\"")) rawPath = rawPath.Substring(1, rawPath.Length - 2);
+                if (string.IsNullOrEmpty(rawPath)) return;
+
+                var fullPath = ResolvePath(rawPath);
+                if (fullPath == null || !File.Exists(fullPath))
+                {
+                    throw new RuntimeException($"import not found: {rawPath}", imp.Line, imp.Column);
+                }
+
+                if (_loadedImports.Contains(fullPath)) return;
+                _loadedImports.Add(fullPath);
+
+                var src = File.ReadAllText(fullPath);
+                var toks = new List<Token>();
+                Lexer.AddTokens(src, toks);
+                var prog = Parser.ParseProgramFromTokens(toks, src);
+                if (prog != null) Run(prog);
+            }
+
+            private string? ResolvePath(string path)
+            {
+                if (Path.IsPathRooted(path) && File.Exists(path)) return Path.GetFullPath(path);
+                var cwd = Directory.GetCurrentDirectory();
+                var probe1 = Path.Combine(cwd, path);
+                if (File.Exists(probe1)) return Path.GetFullPath(probe1);
+                var baseDir = AppContext.BaseDirectory ?? cwd;
+                var probe2 = Path.Combine(baseDir, path);
+                if (File.Exists(probe2)) return Path.GetFullPath(probe2);
+                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var probe3 = Path.Combine(home, path);
+                if (File.Exists(probe3)) return Path.GetFullPath(probe3);
+                return null;
+            }
+
+            private void ExecuteEnum(EnumDecl ed)
+            {
+                long value = 0;
+                foreach (var m in ed.Members)
+                {
+                    var fullName = $"{ed.Name}.{m}";
+                    _vars[fullName] = value;
+                    _consts.Add(fullName);
+                    value++;
+                }
+            }
+
+            private InstanceValue CreateInstance(string typeName, int line, int col)
+            {
+                if (!_classes.TryGetValue(typeName, out var ci))
+                    throw new RuntimeException($"Unknown class '{typeName}'", line, col);
+                var inst = new InstanceValue(ci);
+                var saved = _vars.ContainsKey("this") ? _vars["this"] : null;
+                var hadThis = _vars.ContainsKey("this");
+                try
+                {
+                    _vars["this"] = inst;
+                    foreach (var f in ci.Fields)
+                    {
+                        if (f.Modifiers.Contains("static")) continue;
+                        if (f.Init != null)
+                        {
+                            var val = EvalExpr(f.Init);
+                            inst.InstanceFields[f.Name] = ConvertToDeclaredType(val, f.TypeName);
+                        }
+                        else if (f.ArraySize.HasValue)
+                        {
+                            inst.InstanceFields[f.Name] = new object?[f.ArraySize.Value];
+                        }
+                    }
+                }
+                finally
+                {
+                    if (hadThis) _vars["this"] = saved;
+                    else _vars.Remove("this");
+                }
+                return inst;
+            }
+
+            private object? EvalMemberAccess(MemberAccessExpr ma)
+            {
+                var target = EvalExpr(ma.Target);
+                if (target is InstanceValue inst)
+                {
+                    if (inst.InstanceFields.TryGetValue(ma.Member, out var v)) return v;
+                    var staticVal = inst.Class.GetStatic(ma.Member);
+                    if (staticVal.found) return staticVal.value;
+                    throw new RuntimeException($"Undefined member '{ma.Member}' on '{inst.Class.Name}'", ma.Line, ma.Column);
+                }
+                if (target is ClassInfo ci)
+                {
+                    var sv = ci.GetStatic(ma.Member);
+                    if (sv.found) return sv.value;
+                    throw new RuntimeException($"Undefined static member '{ma.Member}' on '{ci.Name}'", ma.Line, ma.Column);
+                }
+                if (target is MathMarker) return _mathMarker;
+                throw new RuntimeException($"Cannot access member '{ma.Member}'", ma.Line, ma.Column);
+            }
+
+            private object? EvalIndex(IndexExpr idx)
+            {
+                var target = EvalExpr(idx.Target);
+                var indexVal = ToLong(EvalExpr(idx.Index));
+                if (target is object?[] arr)
+                {
+                    if (indexVal < 0 || indexVal >= arr.Length) throw new RuntimeException("Index out of range", idx.Line, idx.Column);
+                    return arr[indexVal];
+                }
+                throw new RuntimeException("Target is not indexable", idx.Line, idx.Column);
+            }
+
+            private object? AssignIndex(IndexExpr idx, object? value)
+            {
+                var target = EvalExpr(idx.Target);
+                var indexVal = ToLong(EvalExpr(idx.Index));
+                if (target is object?[] arr)
+                {
+                    if (indexVal < 0 || indexVal >= arr.Length) throw new RuntimeException("Index out of range", idx.Line, idx.Column);
+                    arr[indexVal] = value;
+                    return value;
+                }
+                throw new RuntimeException("Target is not indexable", idx.Line, idx.Column);
+            }
+
+            private object? AssignMember(MemberAccessExpr ma, object? value)
+            {
+                var target = EvalExpr(ma.Target);
+                if (target is InstanceValue inst)
+                {
+                    if (inst.Class.IsStatic(ma.Member))
+                        throw new RuntimeException($"Member '{ma.Member}' is static", ma.Line, ma.Column);
+                    inst.InstanceFields[ma.Member] = value;
+                    return value;
+                }
+                if (target is ClassInfo ci)
+                {
+                    if (!ci.IsStatic(ma.Member))
+                        throw new RuntimeException($"Member '{ma.Member}' is not static", ma.Line, ma.Column);
+                    ci.SetStatic(ma.Member, value);
+                    return value;
+                }
+                throw new RuntimeException($"Cannot assign member '{ma.Member}'", ma.Line, ma.Column);
+            }
+
             private object? EvalUnary(string op, object? operand)
             {
                 if (op == "-")
@@ -361,8 +686,34 @@ namespace C_Hyphen
                     if (operand is long l) return -l;
                     if (operand is double d) return -d;
                 }
+                if (op == "await") return operand; 
                 if (op == "!") return !ToBool(operand);
                 return operand;
+            }
+
+            private object? EvalMath(CallExpr call)
+            {
+                string name = call.Callee.ToLowerInvariant();
+                double Arg(int idx) => ToDouble(EvalExpr(call.Args[idx]));
+
+                switch (name)
+                {
+                    case "sin": return Math.Sin(Arg(0));
+                    case "cos": return Math.Cos(Arg(0));
+                    case "tan": return Math.Tan(Arg(0));
+                    case "sqrt": return Math.Sqrt(Arg(0));
+                    case "abs": return Math.Abs(Arg(0));
+                    case "floor": return Math.Floor(Arg(0));
+                    case "ceil": return Math.Ceiling(Arg(0));
+                    case "round": return Math.Round(Arg(0));
+                    case "exp": return Math.Exp(Arg(0));
+                    case "log": return Math.Log(Arg(0));
+                    case "pow": return Math.Pow(Arg(0), Arg(1));
+                    case "min": return Math.Min(Arg(0), Arg(1));
+                    case "max": return Math.Max(Arg(0), Arg(1));
+                    default:
+                        throw new RuntimeException($"Unsupported Math method '{call.Callee}'", call.Line, call.Column);
+                }
             }
 
             private object? EvalBinary(string op, object? left, object? right)
@@ -371,6 +722,7 @@ namespace C_Hyphen
                 if (op == "+")
                 {
                     if (left is string || right is string) return (left?.ToString() ?? "") + (right?.ToString() ?? "");
+                    if (left is InstanceValue || right is InstanceValue) return "[object]";
                     if (left is double || right is double) return ToDouble(left) + ToDouble(right);
                     return ToLong(left) + ToLong(right);
                 }
@@ -378,6 +730,16 @@ namespace C_Hyphen
                 {
                     if (left is double || right is double) return ToDouble(left) - ToDouble(right);
                     return ToLong(left) - ToLong(right);
+                }
+                if (op == "<<" )
+                {
+                    if (left is string || right is string) return (left?.ToString() ?? "") + (right?.ToString() ?? "");
+                    return ToLong(left) << (int)ToLong(right);
+                }
+                if (op == ">>")
+                {
+                    if (left is string || right is string) return (left?.ToString() ?? "") + (right?.ToString() ?? "");
+                    return ToLong(left) >> (int)ToLong(right);
                 }
                 if (op == "*")
                 {
@@ -437,6 +799,7 @@ namespace C_Hyphen
 
             private static object? ParseLiteral(string lit)
             {
+                if (string.Equals(lit, "null", StringComparison.OrdinalIgnoreCase)) return null;
                 if (lit.StartsWith("\"") && lit.EndsWith("\"")) return lit.Substring(1, lit.Length - 2).Replace("\\\"", "\"");
                 if (lit.StartsWith("'") && lit.EndsWith("'") && lit.Length >= 3) return lit[1];
                 if (double.TryParse(lit, out var d))

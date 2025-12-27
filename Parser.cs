@@ -71,10 +71,14 @@ namespace C_Hyphen
                     case "return": return ParseReturn();
                     case "break": return ParseBreak();
                     case "continue": return ParseContinue();
+                    case "debugger": return ParseDebugger();
+                    case "enum": return ParseEnum();
                     case "switch": return ParseSwitch();
+                    case "interface": return ParseInterface();
                     case "try": return ParseTry();
                     case "throw": return ParseThrow();
                     case "class": return ParseClass(null);
+                    case "yield": return ParseYield();
                     case "import": return ParseImport();
                     case "package": return ParseImport();
                     case "const":
@@ -84,7 +88,9 @@ namespace C_Hyphen
                     case "function":
                     case "func":
                         return ParseFunctionLike(null);
-                          case "int":
+                    case "using":
+                        return ParseImport();
+                    case "int":
                           case "long":
                           case "short":
                           case "byte":
@@ -325,6 +331,18 @@ namespace C_Hyphen
             return rs;
         }
 
+        private Stmt? ParseYield()
+        {
+            var yTok = _ts.Next();
+            Expr? expr = null;
+            if (_ts.Peek() != null && _ts.Peek()?.Value != ";") expr = ParseExpression();
+            var _p = _ts.Peek(); if (_p != null && _p.Value == ";") _ts.Next();
+            var s = new OtherStmt("yield", "");
+            if (yTok != null) { s.Line = yTok.Line; s.Column = yTok.Column; }
+            SetEndFromPrevious(s);
+            return s;
+        }
+
         private Stmt? ParseBreak()
         {
             var t = _ts.Next();
@@ -343,6 +361,105 @@ namespace C_Hyphen
             var _p = _ts.Peek(); if (_p != null && _p.Value == ";") _ts.Next();
             SetEndFromPrevious(s);
             return s;
+        }
+
+        private Stmt? ParseDebugger()
+        {
+            var t = _ts.Next();
+            var s = new OtherStmt("debugger", "");
+            if (t != null) { s.Line = t.Line; s.Column = t.Column; }
+            var _p = _ts.Peek(); if (_p != null && _p.Value == ";") _ts.Next();
+            SetEndFromPrevious(s);
+            return s;
+        }
+
+        private Stmt? ParseEnum()
+        {
+            var enumTok = _ts.Next();
+            var nameTok = _ts.Peek();
+            if (nameTok == null || nameTok.Type != TokenType.Identifier)
+            {
+                Error("expected enum name", nameTok);
+                Synchronize();
+                return null;
+            }
+            _ts.Next();
+
+            if (!_ts.Match(TokenType.Punctuator, "{"))
+            {
+                Error("expected '{' to start enum body", _ts.Peek());
+                Synchronize();
+                return null;
+            }
+
+            var members = new List<string>();
+            while (!_ts.IsAtEnd())
+            {
+                var p = _ts.Peek();
+                if (p == null) break;
+                if (p.Value == "}")
+                {
+                    _ts.Next();
+                    break;
+                }
+                if (p.Type == TokenType.Identifier)
+                {
+                    members.Add(p.Value);
+                    _ts.Next();
+                }
+                var comma = _ts.Peek();
+                if (comma != null && comma.Value == ",") _ts.Next();
+            }
+
+            var en = new EnumDecl(nameTok.Value, members);
+            if (enumTok != null) { en.Line = enumTok.Line; en.Column = enumTok.Column; }
+            SetEndFromPrevious(en);
+            return en;
+        }
+
+        private Stmt? ParseInterface()
+        {
+            var ifaceTok = _ts.Next();
+            var nameTok = _ts.Peek();
+            if (nameTok == null || nameTok.Type != TokenType.Identifier)
+            {
+                Error("expected interface name", nameTok);
+                Synchronize();
+                return null;
+            }
+            _ts.Next();
+
+            if (!_ts.Match(TokenType.Punctuator, "{"))
+            {
+                Error("expected '{' to start interface body", _ts.Peek());
+                Synchronize();
+                return null;
+            }
+
+            var members = new List<string>();
+            while (!_ts.IsAtEnd())
+            {
+                var p = _ts.Peek();
+                if (p == null) break;
+                if (p.Value == "}")
+                {
+                    _ts.Next();
+                    break;
+                }
+                if (p.Type == TokenType.Identifier)
+                {
+                    members.Add(p.Value);
+                    _ts.Next();
+                    if (_ts.Peek()?.Value == ";") _ts.Next();
+                    continue;
+                }
+                _ts.Next();
+            }
+
+            var iface = new InterfaceDecl(nameTok.Value, members);
+            if (ifaceTok != null) { iface.Line = ifaceTok.Line; iface.Column = ifaceTok.Column; }
+            SetEndFromPrevious(iface);
+            return iface;
         }
 
         private Stmt? ParseSwitch()
@@ -505,7 +622,29 @@ namespace C_Hyphen
             var nameTok = _ts.Peek();
             string name = "";
             if (nameTok != null && nameTok.Type == TokenType.Identifier) { name = nameTok.Value; _ts.Next(); }
-            
+            string? baseName = null;
+            var interfaces = new List<string>();
+
+            var look = _ts.Peek();
+            if (look != null && look.Value == "extends")
+            {
+                _ts.Next();
+                var b = _ts.Peek();
+                if (b != null && b.Type == TokenType.Identifier) { baseName = b.Value; _ts.Next(); }
+            }
+            look = _ts.Peek();
+            if (look != null && look.Value == "implements")
+            {
+                _ts.Next();
+                while (_ts.Peek() != null && _ts.Peek()?.Value != "{")
+                {
+                    var iface = _ts.Peek();
+                    if (iface != null && iface.Type == TokenType.Identifier) { interfaces.Add(iface.Value); _ts.Next(); }
+                    var comma = _ts.Peek(); if (comma != null && comma.Value == ",") _ts.Next();
+                    else break;
+                }
+            }
+
             while (_ts.Peek() != null && _ts.Peek()?.Value != "{") _ts.Next();
             var members = new List<Stmt>();
             if (_ts.Peek()?.Value == "{")
@@ -521,7 +660,7 @@ namespace C_Hyphen
                     else break;
                 }
             }
-            var s = new ClassDecl(modifiers, name, members);
+            var s = new ClassDecl(modifiers, name, members, baseName, interfaces);
             if (tk != null) { s.Line = tk.Line; s.Column = tk.Column; }
             SetEndFromPrevious(s);
             return s;
@@ -584,8 +723,16 @@ namespace C_Hyphen
                     _ts.Next();
                     init = ParseExpression();
                 }
+                int? arraySize = null;
+                if (_ts.Peek()?.Value == "[")
+                {
+                    _ts.Next();
+                    var sizeTok = _ts.Peek();
+                    if (sizeTok != null && sizeTok.Type == TokenType.Literal && int.TryParse(sizeTok.Value, out var sz)) { arraySize = sz; _ts.Next(); }
+                    _ts.Match(TokenType.Punctuator, "]");
+                }
                 var _psemi = _ts.Peek(); if (_psemi != null && _psemi.Value == ";") _ts.Next();
-                var vdecl = new VarDecl(typeTok?.Value ?? "<unknown>", idTok.Value, init);
+                var vdecl = new VarDecl(typeTok?.Value ?? "<unknown>", idTok.Value, init, false, mods, arraySize);
                 vdecl.Line = idTok.Line; vdecl.Column = idTok.Column; vdecl.EndLine = idTok.EndLine; vdecl.EndColumn = idTok.EndColumn;
                 SetEndFromPrevious(vdecl);
                 return vdecl;
@@ -614,13 +761,27 @@ namespace C_Hyphen
         private Stmt? ParseVarLike()
         {
             var tk = _ts.Next(); 
-            var id = _ts.Peek(); if (id != null && id.Type == TokenType.Identifier) _ts.Next();
-            if (_ts.Peek()?.Value == "=") { _ts.Next(); ParseExpression(); }
+            bool isConst = string.Equals(tk?.Value, "const", StringComparison.OrdinalIgnoreCase) || string.Equals(tk?.Value, "cost", StringComparison.OrdinalIgnoreCase);
+            var idTok = _ts.Peek(); if (idTok != null && idTok.Type == TokenType.Identifier) _ts.Next();
+            int? arraySize = null;
+            if (_ts.Peek()?.Value == "[")
+            {
+                _ts.Next();
+                var sizeTok = _ts.Peek();
+                if (sizeTok != null && sizeTok.Type == TokenType.Literal && int.TryParse(sizeTok.Value, out var sz)) { arraySize = sz; _ts.Next(); }
+                _ts.Match(TokenType.Punctuator, "]");
+            }
+
+            Expr? init = null;
+            if (_ts.Peek()?.Value == "=") { _ts.Next(); init = ParseExpression(); }
             if (_ts.Peek()?.Value == ";") _ts.Next();
-            var s = new OtherStmt(tk?.Value ?? "var", id?.Value ?? "");
-            if (tk != null) { s.Line = tk.Line; s.Column = tk.Column; }
-            SetEndFromPrevious(s);
-            return s;
+
+            if (idTok == null) return null;
+            var decl = new VarDecl("var", idTok.Value, init, isConst, null, arraySize);
+            decl.Line = idTok.Line; decl.Column = idTok.Column; decl.EndLine = idTok.EndLine; decl.EndColumn = idTok.EndColumn;
+            SetEndFromPrevious(decl);
+            if (isConst && init == null) Error("const requires initializer", idTok);
+            return decl;
         }
 
         private Stmt? ParseFunctionLike(List<string>? modifiers)
@@ -707,8 +868,16 @@ namespace C_Hyphen
                     _ts.Next();
                     init = ParseExpression();
                 }
+                int? arraySize = null;
+                if (_ts.Peek()?.Value == "[")
+                {
+                    _ts.Next();
+                    var sizeTok = _ts.Peek();
+                    if (sizeTok != null && sizeTok.Type == TokenType.Literal && int.TryParse(sizeTok.Value, out var sz)) { arraySize = sz; _ts.Next(); }
+                    _ts.Match(TokenType.Punctuator, "]");
+                }
                 var _psemi = _ts.Peek(); if (_psemi != null && _psemi.Value == ";") _ts.Next();
-                var vdecl = new VarDecl(typeName, idTok.Value, init);
+                var vdecl = new VarDecl(typeName, idTok.Value, init, false, null, arraySize);
                 vdecl.Line = idTok.Line; vdecl.Column = idTok.Column; vdecl.EndLine = idTok.EndLine; vdecl.EndColumn = idTok.EndColumn;
                 SetEndFromPrevious(vdecl);
                 return vdecl;
@@ -757,6 +926,16 @@ namespace C_Hyphen
                 SetEndFromPrevious(u);
                 return u;
             }
+            if (t != null && t.Type == TokenType.Keyword && t.Value == "await")
+            {
+                _ts.Next();
+                var operand = ParseUnary();
+                var u = new UnaryExpr("await", operand ?? new LiteralExpr("<err>"));
+                u.Line = t.Line; u.Column = t.Column;
+                u.EndLine = t.EndLine; u.EndColumn = t.EndColumn;
+                SetEndFromPrevious(u);
+                return u;
+            }
             return ParsePrimary();
         }
 
@@ -770,7 +949,7 @@ namespace C_Hyphen
                 _ts.Next();
                 var e = ParseExpression();
                 _ts.Match(TokenType.Punctuator, ")");
-                return e;
+                return ParsePostfix(e);
             }
 
             if (t.Type == TokenType.Literal)
@@ -780,16 +959,81 @@ namespace C_Hyphen
                 lit.Line = t.Line; lit.Column = t.Column;
                 lit.EndLine = t.EndLine; lit.EndColumn = t.EndColumn;
                 SetEndFromPrevious(lit);
-                return lit;
+                return ParsePostfix(lit);
+            }
+
+            if (t.Type == TokenType.Keyword && string.Equals(t.Value, "endl", StringComparison.OrdinalIgnoreCase))
+            {
+                _ts.Next();
+                var lit = new LiteralExpr("\"\\n\"");
+                lit.Line = t.Line; lit.Column = t.Column;
+                lit.EndLine = t.EndLine; lit.EndColumn = t.EndColumn;
+                SetEndFromPrevious(lit);
+                return ParsePostfix(lit);
+            }
+
+            if (t.Type == TokenType.Keyword && string.Equals(t.Value, "new", StringComparison.OrdinalIgnoreCase))
+            {
+                _ts.Next();
+                var nameTok = _ts.Peek();
+                if (nameTok != null && nameTok.Type == TokenType.Identifier)
+                {
+                    _ts.Next();
+                    _ts.Match(TokenType.Punctuator, "(");
+                    _ts.Match(TokenType.Punctuator, ")");
+                    var ne = new NewExpr(nameTok.Value);
+                    ne.Line = t.Line; ne.Column = t.Column;
+                    ne.EndLine = t.EndLine; ne.EndColumn = t.EndColumn;
+                    SetEndFromPrevious(ne);
+                    return ParsePostfix(ne);
+                }
+                Error("expected type name after new", nameTok);
+                return null;
             }
 
             if (t.Type == TokenType.Identifier)
             {
                 var id = t.Value;
                 _ts.Next();
-                
-                var _callPeek = _ts.Peek();
-                if (_callPeek != null && _callPeek.Value == "(")
+                var ident = new IdentifierExpr(id);
+                ident.Line = t.Line; ident.Column = t.Column;
+                ident.EndLine = t.EndLine; ident.EndColumn = t.EndColumn;
+                SetEndFromPrevious(ident);
+                return ParsePostfix(ident);
+            }
+
+            
+            _ts.Next();
+            var fallback = new LiteralExpr(t.Value);
+            fallback.Line = t.Line; fallback.Column = t.Column; fallback.EndLine = t.EndLine; fallback.EndColumn = t.EndColumn;
+            SetEndFromPrevious(fallback);
+            return ParsePostfix(fallback);
+        }
+
+        private Expr? ParsePostfix(Expr? expr)
+        {
+            if (expr == null) return null;
+            while (true)
+            {
+                var p = _ts.Peek();
+                if (p == null) break;
+                if (p.Value == ".")
+                {
+                    _ts.Next();
+                    var id = _ts.Peek();
+                    if (id != null && id.Type == TokenType.Identifier)
+                    {
+                        _ts.Next();
+                        expr = new MemberAccessExpr(expr, id.Value);
+                    }
+                    else
+                    {
+                        Error("expected member name after '.'", id);
+                        break;
+                    }
+                    continue;
+                }
+                if (p.Value == "(")
                 {
                     _ts.Next();
                     var args = new List<Expr>();
@@ -800,25 +1044,31 @@ namespace C_Hyphen
                         var _commaPeek = _ts.Peek(); if (_commaPeek != null && _commaPeek.Value == ",") _ts.Next();
                     }
                     _ts.Match(TokenType.Punctuator, ")");
-                        var call = new CallExpr(id, args);
-                        call.Line = t.Line; call.Column = t.Column;
-                        call.EndLine = t.EndLine; call.EndColumn = t.EndColumn;
-                        SetEndFromPrevious(call);
-                        return call;
+                    if (expr is IdentifierExpr idExpr)
+                    {
+                        expr = new CallExpr(idExpr.Name, args, null);
+                    }
+                    else if (expr is MemberAccessExpr ma)
+                    {
+                        expr = new CallExpr(ma.Member, args, ma.Target);
+                    }
+                    else
+                    {
+                        expr = new CallExpr("<call>", args, expr);
+                    }
+                    continue;
                 }
-                var ident = new IdentifierExpr(id);
-                ident.Line = t.Line; ident.Column = t.Column;
-                ident.EndLine = t.EndLine; ident.EndColumn = t.EndColumn;
-                SetEndFromPrevious(ident);
-                return ident;
+                if (p.Value == "[")
+                {
+                    _ts.Next();
+                    var idxExpr = ParseExpression();
+                    _ts.Match(TokenType.Punctuator, "]");
+                    expr = new IndexExpr(expr, idxExpr ?? new LiteralExpr("<err>"));
+                    continue;
+                }
+                break;
             }
-
-            
-            _ts.Next();
-            var fallback = new LiteralExpr(t.Value);
-            fallback.Line = t.Line; fallback.Column = t.Column; fallback.EndLine = t.EndLine; fallback.EndColumn = t.EndColumn;
-            SetEndFromPrevious(fallback);
-            return fallback;
+            return expr;
         }
 
         private int GetPrecedence(string op)
@@ -831,8 +1081,9 @@ namespace C_Hyphen
                 "&&" => 3,
                 "==" or "!=" => 4,
                 "<" or ">" or "<=" or ">=" => 5,
-                "+" or "-" => 6,
-                "*" or "/" or "%" => 7,
+                "<<" or ">>" => 6,
+                "+" or "-" => 7,
+                "*" or "/" or "%" => 8,
                 _ => 0
             };
         }

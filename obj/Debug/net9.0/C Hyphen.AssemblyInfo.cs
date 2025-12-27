@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyDescriptionAttribute("CLI for the C-Hyphen language (REPL, lexer, parser, diagnostics).")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+9fd51f745027c78f3eb58d06a152a1671400bfe5")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+62fc4c1601881fc84576173ca7882471839df55b")]
 [assembly: System.Reflection.AssemblyProductAttribute("C Hyphen")]
 [assembly: System.Reflection.AssemblyTitleAttribute("C Hyphen")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.1.0.0")]

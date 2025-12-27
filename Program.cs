@@ -8,8 +8,14 @@ namespace C_Hyphen
 {
     public partial class Program
     {
+        private static readonly string ProjectRoot = ResolveProjectRoot();
+        private static readonly string LogsDir = Path.Combine(ProjectRoot, "logs");
+        private static readonly string MainLogPath = Path.Combine(LogsDir, "Main.log");
+
         public static void Main(string[] args)
         {
+            EnsureLogDirectory();
+            Log($"=== Start {DateTime.Now:O} args=[{string.Join(" ", args ?? Array.Empty<string>())}] ===");
             
             if (args != null && args.Length >= 2 && (args[0] == "--run" || args[0] == "-r"))
             {
@@ -54,6 +60,7 @@ namespace C_Hyphen
                 if (raw == null) break; 
                 string? input = raw.Trim();
                 if (string.IsNullOrEmpty(input)) continue;
+                Log($"cmd: {input}");
 
                 string upperInput = input.ToUpperInvariant();
                 if (upperInput == "EXIT" || upperInput == "QUIT") break;
@@ -74,16 +81,7 @@ namespace C_Hyphen
                     
                     string tail = upperInput.StartsWith("LXR-F ") || upperInput.StartsWith("INDEX-F ") ? cmdArg.Substring(cmdArg.IndexOf(' ') + 1).Trim() : cmdArg;
                     var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-                    var parts = new List<string>();
-                    var sb = new StringBuilder(); bool inQ = false;
-                    for (int i=0;i<tail.Length;i++)
-                    {
-                        var c = tail[i];
-                        if (c == '"') { inQ = !inQ; continue; }
-                        if (char.IsWhiteSpace(c) && !inQ) { if (sb.Length>0) { parts.Add(sb.ToString()); sb.Clear(); } }
-                        else sb.Append(c);
-                    }
-                    if (sb.Length>0) parts.Add(sb.ToString());
+                    var parts = SplitArgsPreserveQuotes(tail);
                     string remaining = null;
                     for (int i=0;i<parts.Count;i++)
                     {
@@ -126,36 +124,73 @@ namespace C_Hyphen
                 {
                     var tail = input.Substring(6).Trim();
                     
-                    var parts = new List<string>(); var sb = new System.Text.StringBuilder(); bool inQ = false;
-                    for (int i=0;i<tail.Length;i++) { char c = tail[i]; if (c=='"') { inQ=!inQ; continue; } if (char.IsWhiteSpace(c) && !inQ) { if (sb.Length>0) { parts.Add(sb.ToString()); sb.Clear(); } } else sb.Append(c); }
-                    if (sb.Length>0) parts.Add(sb.ToString());
-                    string remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-                    for (int i=0;i<parts.Count;i++) { var p = parts[i]; if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["fi"] = parts[i+1]; i++; } else { remaining = remaining == null ? p : remaining + " " + p; } }
-                    string src;
-                    if (flags.ContainsKey("fi"))
+                var parts = SplitArgsPreserveQuotes(tail);
+                string remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                for (int i=0;i<parts.Count;i++) { var p = parts[i]; if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["fi"] = parts[i+1]; i++; } else { remaining = remaining == null ? p : remaining + " " + p; } }
+                string src;
+                if (flags.ContainsKey("fi"))
+                {
+                    var fp = ExpandPath(flags["fi"]!);
+                    if (!File.Exists(fp))
                     {
-                        var fp = flags["fi"]!;
-                        if (!File.Exists(fp)) fp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), fp);
-                        if (File.Exists(fp)) src = File.ReadAllText(fp);
-                        else src = remaining ?? string.Empty;
+                        Console.WriteLine($"run-f: file not found: {flags["fi"]}");
+                        Log($"run-f: file not found: {flags["fi"]}");
+                        continue;
                     }
-                    else
-                    {
-                        
-                        if (!string.IsNullOrEmpty(remaining) && File.Exists(remaining)) src = File.ReadAllText(remaining);
-                        else if (!string.IsNullOrEmpty(remaining) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining))) src = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining));
+                    src = File.ReadAllText(fp);
+                }
+                else
+                {
+                    
+                    if (!string.IsNullOrEmpty(remaining) && File.Exists(remaining)) src = File.ReadAllText(remaining);
+                    else if (!string.IsNullOrEmpty(remaining) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining))) src = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining));
                         else src = remaining ?? string.Empty;
                     }
 
                     var toks = new List<Token>();
                     Lexer.AddTokens(src, toks);
-                    var prog = Parser.ParseProgramFromTokens(toks, src);
-                    if (prog != null)
+                    RunFromBinaryTokens(toks, src);
+                }
+                else if (upperInput.StartsWith("RUN-BC "))
+                {
+                    var path = input.Substring(7).Trim();
+                    if (string.IsNullOrEmpty(path))
                     {
-                        var interp = new Interpreter();
-                        interp.Run(prog);
-                        Console.WriteLine("Interpreter variables:");
-                        foreach (var kv in interp.Vars) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                        Console.WriteLine("RUN-BC requires a path to a bytecode file.");
+                        continue;
+                    }
+
+                    var fullPath = path;
+                    if (!File.Exists(fullPath))
+                    {
+                        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                        var candidate = Path.Combine(home, path);
+                        if (File.Exists(candidate)) fullPath = candidate;
+                    }
+                    if (!File.Exists(fullPath))
+                    {
+                        Console.WriteLine($"Bytecode file not found: {path}");
+                        continue;
+                    }
+
+                    try
+                    {
+                        var toks = BinaryCodec.LoadTokens(fullPath);
+                        var prog = Parser.ParseProgramFromTokens(toks);
+                        if (prog != null)
+                        {
+                            var interp = new Interpreter();
+                            interp.Run(prog);
+                            Console.ForegroundColor = ConsoleColor.DarkMagenta;
+                            Console.WriteLine("\n*** Interpreter variables ***");
+                            foreach (var kv in interp.Vars) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                        }
+                    }
+                    catch (ParseException pe) { PrintError(pe); }
+                    catch (RuntimeException re) { PrintError(re); }
+                    catch (Exception ex)
+                    {
+                        PrintError(ex);
                     }
                 }
                 else
@@ -267,9 +302,7 @@ namespace C_Hyphen
 
                 
                 string tail = cmdArg.Contains(' ') ? cmdArg.Substring(cmdArg.IndexOf(' ') + 1).Trim() : string.Empty;
-                var parts = new List<string>(); var sb = new StringBuilder(); bool inQ = false;
-                for (int i=0;i<tail.Length;i++) { char c = tail[i]; if (c=='"') { inQ=!inQ; continue; } if (char.IsWhiteSpace(c) && !inQ) { if (sb.Length>0) { parts.Add(sb.ToString()); sb.Clear(); } } else sb.Append(c); }
-                if (sb.Length>0) parts.Add(sb.ToString());
+                var parts = SplitArgsPreserveQuotes(tail);
                 string remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 for (int i=0;i<parts.Count;i++) { var p = parts[i]; if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["fi"] = parts[i+1]; i++; } else if (string.Equals(p, "-out", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["out"] = parts[i+1]; i++; } else { remaining = remaining == null ? p : remaining + " " + p; } }
                 string inPath = flags.ContainsKey("fi") ? flags["fi"] : remaining;
@@ -284,18 +317,20 @@ namespace C_Hyphen
             {
                 var tail = trimmed.Substring(6).Trim();
                 
-                var parts = new List<string>(); var sb = new System.Text.StringBuilder(); bool inQ = false;
-                for (int i=0;i<tail.Length;i++) { char c = tail[i]; if (c=='"') { inQ=!inQ; continue; } if (char.IsWhiteSpace(c) && !inQ) { if (sb.Length>0) { parts.Add(sb.ToString()); sb.Clear(); } } else sb.Append(c); }
-                if (sb.Length>0) parts.Add(sb.ToString());
+                var parts = SplitArgsPreserveQuotes(tail);
                 string remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 for (int i=0;i<parts.Count;i++) { var p = parts[i]; if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["fi"] = parts[i+1]; i++; } else { remaining = remaining == null ? p : remaining + " " + p; } }
                 string src;
                 if (flags.ContainsKey("fi"))
                 {
-                    var fp = flags["fi"]!;
-                    if (!File.Exists(fp)) fp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), fp);
-                    if (File.Exists(fp)) src = File.ReadAllText(fp);
-                    else src = remaining ?? string.Empty;
+                    var fp = ExpandPath(flags["fi"]!);
+                    if (!File.Exists(fp))
+                    {
+                        Console.WriteLine($"run-f: file not found: {flags["fi"]}");
+                        Log($"run-f: file not found: {flags["fi"]}");
+                        return;
+                    }
+                    src = File.ReadAllText(fp);
                 }
                 else
                 {
@@ -307,19 +342,269 @@ namespace C_Hyphen
 
                 var toks = new List<Token>();
                 Lexer.AddTokens(src, toks);
+                RunFromBinaryTokens(toks, src);
+            }
+            else if (upperInput.StartsWith("RUN-BC "))
+            {
+                var path = trimmed.Substring(7).Trim();
+                if (string.IsNullOrEmpty(path))
+                {
+                    Console.WriteLine("RUN-BC requires a path to a bytecode file.");
+                    return;
+                }
+
+                var fullPath = path;
+                if (!File.Exists(fullPath))
+                {
+                    var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                    var candidate = Path.Combine(home, path);
+                    if (File.Exists(candidate)) fullPath = candidate;
+                }
+                if (!File.Exists(fullPath))
+                {
+                    Console.WriteLine($"Bytecode file not found: {path}");
+                    return;
+                }
+
+                try
+                {
+                    var toks = BinaryCodec.LoadTokens(fullPath);
+                    var prog = Parser.ParseProgramFromTokens(toks);
+                    if (prog != null)
+                    {
+                        var interp = new Interpreter();
+                        interp.Run(prog);
+                        Console.ForegroundColor = ConsoleColor.DarkMagenta;
+                            Console.WriteLine("\n*** Interpreter variables ***");
+                        foreach (var kv in interp.Vars) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                    }
+                }
+                catch (ParseException pe) { PrintError(pe); return; }
+                catch (RuntimeException re) { PrintError(re); return; }
+                catch (Exception ex)
+                {
+                    PrintError(ex);
+                }
+            }
+            else if (upperInput.StartsWith("IR-F "))
+            {
+                var tail = trimmed.Substring(5).Trim();
+                var src = tail;
+                if (!string.IsNullOrEmpty(tail) && File.Exists(tail)) src = File.ReadAllText(tail);
+                var toks = new List<Token>();
+                Lexer.AddTokens(src, toks);
                 var prog = Parser.ParseProgramFromTokens(toks, src);
                 if (prog != null)
                 {
-                    var interp = new Interpreter();
-                    interp.Run(prog);
-                    Console.WriteLine("Interpreter variables:");
-                    foreach (var kv in interp.Vars) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                    var lowerer = new C_Hyphen.Codegen.IRLowerer("main");
+                    var ir = lowerer.Lower(prog);
+                    var alloc = new C_Hyphen.Codegen.LinearScanAllocator().Allocate(ir);
+                    var asm = C_Hyphen.Codegen.CodegenArm64.Emit(ir, alloc);
+                    Console.WriteLine(asm);
                 }
+            }
+            else if (upperInput == "C-HELP" || upperInput == "--C-HELP" || upperInput == "-CH")
+            {
+                PrintHelp();
             }
             else
             {
                 string result = Lexer.RunCommand(trimmed);
                 Console.WriteLine(result);
+            }
+        }
+
+        static void PrintError(Exception ex, string? source = null)
+        {
+            Log($"error: {ex.GetType().Name} {ex.Message}");
+            Console.ForegroundColor = ConsoleColor.Red;
+            switch (ex)
+            {
+                case ParseException pe:
+                    Console.WriteLine(pe.ToString());
+                    PrintSourceLine(source, pe.Line, pe.Column);
+                    break;
+                case RuntimeException re:
+                    Console.WriteLine(re.ToString());
+                    PrintSourceLine(source, re.Line, re.Column);
+                    break;
+                default:
+                    Console.WriteLine($"Unexpected error: {ex.Message}");
+                    break;
+            }
+            Console.ResetColor();
+        }
+
+        static void PrintSourceLine(string? source, int line, int column)
+        {
+            if (string.IsNullOrEmpty(source) || line <= 0) return;
+            var lines = source.Replace("\r", "").Split('\n');
+            var idx = line - 1;
+            if (idx < 0 || idx >= lines.Length) return;
+            var text = lines[idx];
+            Console.WriteLine(text);
+            int caret = Math.Max(0, Math.Min(column - 1, text.Length));
+            Console.WriteLine(new string(' ', caret) + "^");
+        }
+
+        static void PrintHelp()
+        {
+            Console.WriteLine("C_Hyphen commands:");
+            Console.WriteLine("  run-f <code>               - Run inline C_Hyphen code");
+            Console.WriteLine("  run-f -fi <file>           - Run code from file");
+            Console.WriteLine("  run-bc <file>              - Run precompiled bytecode (.bc)");
+            Console.WriteLine("  ir-f <code|file>           - Emit ARM64 assembly for code");
+            Console.WriteLine("  lxr-f/index-f/insect-f     - Lexer/parse commands with optional --out");
+            Console.WriteLine("  using/import \"file\"      - Import and execute another file");
+            Console.WriteLine("  diag [args]                - Run diagnostics script");
+            Console.WriteLine("  help/-h/--help             - Show this help");
+            Console.WriteLine("  exit/quit                  - Leave REPL");
+        }
+
+        static List<string> SplitArgsPreserveQuotes(string input)
+        {
+            var parts = new List<string>();
+            var sb = new StringBuilder();
+            bool inQuotes = false;
+            char quoteChar = '\0';
+
+            for (int i = 0; i < input.Length; i++)
+            {
+                char c = input[i];
+                if (c == '"' || c == '\'')
+                {
+                    if (!inQuotes)
+                    {
+                        inQuotes = true;
+                        quoteChar = c;
+                        continue;
+                    }
+                    if (quoteChar == c)
+                    {
+                        inQuotes = false;
+                        quoteChar = '\0';
+                        continue;
+                    }
+                }
+
+                if (char.IsWhiteSpace(c) && !inQuotes)
+                {
+                    if (sb.Length > 0)
+                    {
+                        parts.Add(sb.ToString());
+                        sb.Clear();
+                    }
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+
+            if (sb.Length > 0) parts.Add(sb.ToString());
+
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var token = parts[i];
+                if (token.Length >= 2 && ((token[0] == '"' && token[^1] == '"') || (token[0] == '\'' && token[^1] == '\'')))
+                {
+                    parts[i] = token.Substring(1, token.Length - 2);
+                }
+            }
+            return parts;
+        }
+
+        static string ExpandPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return path;
+            if (path == "~") return Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (path.StartsWith("~/") || path.StartsWith("~\\"))
+            {
+                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                return Path.Combine(home, path.Substring(2));
+            }
+            return path;
+        }
+
+        static string ResolveProjectRoot()
+        {
+            bool LooksLikeRoot(string dir)
+            {
+                var csproj = Path.Combine(dir, "C Hyphen.csproj");
+                var sln = Path.Combine(dir, "C-Hyphen.sln");
+                return File.Exists(csproj) || File.Exists(sln);
+            }
+
+            string? ProbeUp(string start)
+            {
+                var dir = start;
+                while (!string.IsNullOrEmpty(dir))
+                {
+                    if (LooksLikeRoot(dir)) return dir;
+                    var parent = Directory.GetParent(dir);
+                    if (parent == null) break;
+                    dir = parent.FullName;
+                }
+                return null;
+            }
+
+            var cwd = Directory.GetCurrentDirectory();
+            var baseDir = AppContext.BaseDirectory ?? cwd;
+            return ProbeUp(cwd) ?? ProbeUp(baseDir) ?? cwd;
+        }
+
+        static void EnsureLogDirectory()
+        {
+            try
+            {
+                if (!Directory.Exists(LogsDir)) Directory.CreateDirectory(LogsDir);
+            }
+            catch { }
+        }
+
+        static void Log(string message)
+        {
+            try
+            {
+                EnsureLogDirectory();
+                File.AppendAllText(MainLogPath, $"[{DateTime.Now:O}] {message}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
+        static void RunFromBinaryTokens(List<Token> toks, string? source = null)
+        {
+            var tempPath = Path.Combine(Path.GetTempPath(), $"c_hyphen_{Guid.NewGuid():N}.bc");
+            try
+            {
+                try
+                {
+                    BinaryCodec.WriteTokens(tempPath, toks);
+                    var loaded = BinaryCodec.LoadTokens(tempPath);
+                    RunProgramFromTokens(loaded, source);
+                }
+                catch (IOException)
+                {
+                    
+                    RunProgramFromTokens(toks, source);
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+            }
+        }
+
+        static void RunProgramFromTokens(List<Token> toks, string? source)
+        {
+            var prog = Parser.ParseProgramFromTokens(toks, source);
+            if (prog != null)
+            {
+                var interp = new Interpreter(source);
+                interp.Run(prog);
+                Console.ForegroundColor = ConsoleColor.DarkMagenta;
+                Console.WriteLine("\n*** Interpreter variables ***");
+                foreach (var kv in interp.Vars) Console.WriteLine($"{kv.Key} = {kv.Value}");
             }
         }
     }

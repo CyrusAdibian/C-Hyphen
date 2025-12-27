@@ -26,3 +26,4 @@
 /Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.pdb
 /Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.genruntimeconfig.cache
 /Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/ref/C Hyphen.dll
+/Users/cyrusadibian/Documents/Docs/C#-Projects/C-Hyphen/C-Hyphen/obj/Debug/net9.0/C Hyphen.sourcelink.json
