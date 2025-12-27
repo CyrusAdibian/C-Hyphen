@@ -1,0 +1,17 @@
+# C-Hyphen Configuration File
+# This file configures the C-Hyphen Engine and its Conversational AI (CAI) module.
+# You can enable/disable features, set AI models, and configure conversation settings.
+
+C_Hyphen:
+  Engine:
+    CAI:
+      Enabled: true                # Enable the CAI engine (true = active, false = disabled)
+      Model: "gpt-5-nano"               # The AI model to use. Examples: "gpt-4", "gpt-3.5"
+      APIKey: "YOUR_API_KEY_HERE"   # Your API key for accessing the AI model. Keep this secure.
+      Conversation:
+        Enabled: true              # Enable multi-turn conversation context (true = enabled, false = disabled)
+        #MaxLineNumber:             # Maximum number of conversation lines to retain in memory
+                                     # Leave commented or false to use default memory limit
+        # Notes:
+        #   - Setting MaxLineNumber helps manage memory and performance
+        #   - Too high may use more system resources, too low may lose context

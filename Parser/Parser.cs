@@ -295,7 +295,7 @@ namespace C_Hyphen
             }
 
             Console.ResetColor();
-            throw new ParseException(message, token?.Line ?? 0, token?.Column ?? 0, token?.Value);
+            throw new ParseException(message, token?.Line ?? 0, token?.Column ?? 0, token?.Value, token?.EndLine ?? 0, token?.EndColumn ?? 0);
         }
 
         private void Synchronize()
@@ -723,6 +723,16 @@ namespace C_Hyphen
                     _ts.Next();
                     init = ParseExpression();
                 }
+                else
+                {
+                    var peek = _ts.Peek();
+                    if (peek != null && peek.Value != ";" && peek.Value != "[")
+                    {
+                        Error("expected '=' or ';' after declaration", peek);
+                        Synchronize();
+                        return null;
+                    }
+                }
                 int? arraySize = null;
                 if (_ts.Peek()?.Value == "[")
                 {
@@ -774,6 +784,16 @@ namespace C_Hyphen
 
             Expr? init = null;
             if (_ts.Peek()?.Value == "=") { _ts.Next(); init = ParseExpression(); }
+            else
+            {
+                var peek = _ts.Peek();
+                if (peek != null && peek.Value != ";")
+                {
+                    Error("expected '=' or ';' after declaration", peek);
+                    Synchronize();
+                    return null;
+                }
+            }
             if (_ts.Peek()?.Value == ";") _ts.Next();
 
             if (idTok == null) return null;

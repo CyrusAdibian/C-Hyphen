@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace C_Hyphen
 {
@@ -302,7 +303,10 @@ namespace C_Hyphen
                     if (_classes.TryGetValue(id.Name, out var ci)) return ci;
                     if (string.Equals(id.Name, "Math", StringComparison.OrdinalIgnoreCase) || string.Equals(id.Name, "System.Math", StringComparison.OrdinalIgnoreCase))
                         return _mathMarker;
-                    throw new RuntimeException($"Undefined variable '{id.Name}'", id.Line, id.Column);
+                    var suggestion = SuggestName(id.Name, _vars.Keys.Concat(_classes.Keys));
+                    var msg = $"Undefined variable '{id.Name}'";
+                    if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                    throw new RuntimeException(msg, id.Line, id.Column);
                 case BinaryExpr b:
                     if (b.Op == "=")
                     {
@@ -399,13 +403,25 @@ namespace C_Hyphen
                     if (targetVal is ClassInfo ciForStatic)
                     {
                         var m = ciForStatic.FindMethod(call.Callee, true);
-                        if (m == null) throw new RuntimeException($"Undefined static method '{call.Callee}' on '{ciForStatic.Name}'", call.Line, call.Column);
+                        if (m == null)
+                        {
+                            var suggestion = SuggestName(call.Callee, ciForStatic.Methods.Where(mm => mm.Modifiers.Contains("static")).Select(mm => mm.Name));
+                            var msg = $"Undefined static method '{call.Callee}' on '{ciForStatic.Name}'";
+                            if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                            throw new RuntimeException(msg, call.Line, call.Column);
+                        }
                         return InvokeMethod(m, null, call, ciForStatic);
                     }
                     if (targetVal is InstanceValue inst)
                     {
                         var m = inst.Class.FindMethod(call.Callee, false);
-                        if (m == null) throw new RuntimeException($"Undefined method '{call.Callee}' on '{inst.Class.Name}'", call.Line, call.Column);
+                        if (m == null)
+                        {
+                            var suggestion = SuggestName(call.Callee, inst.Class.Methods.Where(mm => !mm.Modifiers.Contains("static")).Select(mm => mm.Name));
+                            var msg = $"Undefined method '{call.Callee}' on '{inst.Class.Name}'";
+                            if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                            throw new RuntimeException(msg, call.Line, call.Column);
+                        }
                         return InvokeMethod(m, inst, call, inst.Class);
                     }
                     if (targetVal is MathMarker)
@@ -431,7 +447,10 @@ namespace C_Hyphen
                 {
                     return InvokeMethod(fd, null, call, null);
                 }
-                throw new RuntimeException($"Undefined function '{call.Callee}'", call.Line, call.Column);
+                var suggestionGlobal = SuggestName(call.Callee, _functions.Keys);
+                var msgGlobal = $"Undefined function '{call.Callee}'";
+                if (!string.IsNullOrEmpty(suggestionGlobal)) msgGlobal += $". Did you mean '{suggestionGlobal}'?";
+                throw new RuntimeException(msgGlobal, call.Line, call.Column);
             }
 
             private object? InvokeMethod(FunctionDecl fd, InstanceValue? instance, CallExpr call, ClassInfo? classCtx)
@@ -622,13 +641,19 @@ namespace C_Hyphen
                     if (inst.InstanceFields.TryGetValue(ma.Member, out var v)) return v;
                     var staticVal = inst.Class.GetStatic(ma.Member);
                     if (staticVal.found) return staticVal.value;
-                    throw new RuntimeException($"Undefined member '{ma.Member}' on '{inst.Class.Name}'", ma.Line, ma.Column);
+                    var suggestion = SuggestName(ma.Member, inst.InstanceFields.Keys.Concat(inst.Class.Fields.Select(f=>f.Name)));
+                    var msg = $"Undefined member '{ma.Member}' on '{inst.Class.Name}'";
+                    if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                    throw new RuntimeException(msg, ma.Line, ma.Column);
                 }
                 if (target is ClassInfo ci)
                 {
                     var sv = ci.GetStatic(ma.Member);
                     if (sv.found) return sv.value;
-                    throw new RuntimeException($"Undefined static member '{ma.Member}' on '{ci.Name}'", ma.Line, ma.Column);
+                    var suggestion = SuggestName(ma.Member, ci.Fields.Where(f=>f.Modifiers.Contains("static")).Select(f=>f.Name));
+                    var msg = $"Undefined static member '{ma.Member}' on '{ci.Name}'";
+                    if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                    throw new RuntimeException(msg, ma.Line, ma.Column);
                 }
                 if (target is MathMarker) return _mathMarker;
                 throw new RuntimeException($"Cannot access member '{ma.Member}'", ma.Line, ma.Column);
@@ -712,7 +737,10 @@ namespace C_Hyphen
                     case "min": return Math.Min(Arg(0), Arg(1));
                     case "max": return Math.Max(Arg(0), Arg(1));
                     default:
-                        throw new RuntimeException($"Unsupported Math method '{call.Callee}'", call.Line, call.Column);
+                        var suggestion = SuggestName(call.Callee, new [] { "sin","cos","tan","sqrt","abs","floor","ceil","round","exp","log","pow","min","max" });
+                        var msg = $"Unsupported Math method '{call.Callee}'";
+                        if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                        throw new RuntimeException(msg, call.Line, call.Column);
                 }
             }
 
@@ -810,6 +838,38 @@ namespace C_Hyphen
                 if (lit == "true") return true;
                 if (lit == "false") return false;
                 return lit;
+            }
+
+            private string? SuggestName(string target, IEnumerable<string> candidates)
+            {
+                if (string.IsNullOrEmpty(target) || candidates == null) return null;
+                var best = (name: (string?)null, score: int.MaxValue);
+                foreach (var cand in candidates)
+                {
+                    if (string.IsNullOrEmpty(cand)) continue;
+                    var s = LevenshteinDistance(target, cand);
+                    if (s < best.score) best = (cand, s);
+                }
+                return best.score <= Math.Max(2, target.Length / 2) ? best.name : null;
+            }
+
+            private int LevenshteinDistance(string a, string b)
+            {
+                int n = a.Length, m = b.Length;
+                var dp = new int[n + 1, m + 1];
+                for (int i = 0; i <= n; i++) dp[i, 0] = i;
+                for (int j = 0; j <= m; j++) dp[0, j] = j;
+                for (int i = 1; i <= n; i++)
+                {
+                    for (int j = 1; j <= m; j++)
+                    {
+                        int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                        dp[i, j] = Math.Min(
+                            Math.Min(dp[i - 1, j] + 1, dp[i, j - 1] + 1),
+                            dp[i - 1, j - 1] + cost);
+                    }
+                }
+                return dp[n, m];
             }
 
             public IReadOnlyDictionary<string, object?> Vars => _vars;

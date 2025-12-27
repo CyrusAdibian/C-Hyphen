@@ -133,7 +133,6 @@ fn lex(input: &str) -> Vec<Token> {
             continue;
         }
 
-        // comments
         if c == '/' && idx + 1 < len {
             let c2 = chars[idx+1];
             if c2 == '/' {
@@ -155,7 +154,6 @@ fn lex(input: &str) -> Vec<Token> {
             }
         }
 
-        // string literal
         if c == '"' {
             let start_col = col;
             idx +=1; col +=1;
@@ -183,7 +181,6 @@ fn lex(input: &str) -> Vec<Token> {
             continue;
         }
 
-        // char literal
         if c == '\'' {
             let start_col = col;
             idx +=1; col +=1;
@@ -198,7 +195,6 @@ fn lex(input: &str) -> Vec<Token> {
             continue;
         }
 
-        // number
         if c.is_ascii_digit() {
             let start_col = col;
             let mut val = String::new();
@@ -213,7 +209,6 @@ fn lex(input: &str) -> Vec<Token> {
             continue;
         }
 
-        // operators and punctuators (longest first)
         if let Some((matched, ttype, consumed)) = match_op_or_punct(&chars, idx) {
             let start_col = col;
             idx += consumed;
@@ -222,7 +217,6 @@ fn lex(input: &str) -> Vec<Token> {
             continue;
         }
 
-        // identifier / keyword
         if is_ident_start(c) {
             let start_col = col;
             let mut val = String::new();
@@ -237,7 +231,6 @@ fn lex(input: &str) -> Vec<Token> {
             continue;
         }
 
-        // unknown
         tokens.push(Token { ttype: TokenType::Unknown, value: c.to_string(), line, column: col, end_line: line, end_column: col });
         idx +=1; col +=1;
     }

@@ -3,6 +3,7 @@ using System.IO;
 using System.Diagnostics;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.Json;
 
 namespace C_Hyphen
 {
@@ -11,11 +12,13 @@ namespace C_Hyphen
         private static readonly string ProjectRoot = ResolveProjectRoot();
         private static readonly string LogsDir = Path.Combine(ProjectRoot, "logs");
         private static readonly string MainLogPath = Path.Combine(LogsDir, "Main.log");
-
+        private static bool _adiInitialized;
         public static void Main(string[] args)
         {
+            EnsureAdoptIntelligenceInitialized();
             EnsureLogDirectory();
             Log($"=== Start {DateTime.Now:O} args=[{string.Join(" ", args ?? Array.Empty<string>())}] ===");
+
             
             if (args != null && args.Length >= 2 && (args[0] == "--run" || args[0] == "-r"))
             {
@@ -29,19 +32,19 @@ namespace C_Hyphen
                     catch (ParseException pe)
                     {
                         Console.ForegroundColor = ConsoleColor.Red;
-                        Console.WriteLine(pe.ToString());
+                        Console.WriteLine($"\n\n{pe.ToString()}\n");
                         Console.ResetColor();
                     }
                     catch (RuntimeException re)
                     {
                         Console.ForegroundColor = ConsoleColor.Red;
-                        Console.WriteLine(re.ToString());
+                        Console.WriteLine($"\n\n{re.ToString()}\n");
                         Console.ResetColor();
                     }
                     catch (Exception ex)
                     {
                         Console.ForegroundColor = ConsoleColor.Red;
-                        Console.WriteLine($"Unexpected error: {ex.Message}");
+                        Console.WriteLine($"\n\nUnexpected error: {ex.Message}\n");
                         Console.ResetColor();
                     }
                 }
@@ -152,10 +155,16 @@ namespace C_Hyphen
                         else src = remaining ?? string.Empty;
                     }
 
-                    var toks = new List<Token>();
-                    Lexer.AddTokens(src, toks);
+                var toks = new List<Token>();
+                Lexer.AddTokens(src, toks);
+                try
+                {
                     RunFromBinaryTokens(toks, src);
                 }
+                catch (ParseException pe) { PrintError(pe, src); return; }
+                catch (RuntimeException re) { PrintError(re, src); return; }
+                catch (Exception ex) { PrintError(ex, src); return; }
+            }
                 else if (upperInput.StartsWith("RUN-BC "))
                 {
                     var path = input.Substring(7).Trim();
@@ -353,14 +362,20 @@ namespace C_Hyphen
                     else src = remaining ?? string.Empty;
                 }
 
-                var toks = new List<Token>();
-                Lexer.AddTokens(src, toks);
-                RunFromBinaryTokens(toks, src);
-            }
-            else if (upperInput.StartsWith("RUN-BC "))
-            {
-                var path = trimmed.Substring(7).Trim();
-                if (string.IsNullOrEmpty(path))
+                    var toks = new List<Token>();
+                    Lexer.AddTokens(src, toks);
+                    try
+                    {
+                        RunFromBinaryTokens(toks, src);
+                    }
+                    catch (ParseException pe) { PrintError(pe, src); }
+                    catch (RuntimeException re) { PrintError(re, src); }
+                    catch (Exception ex) { PrintError(ex, src); }
+                }
+                else if (upperInput.StartsWith("RUN-BC "))
+                {
+                    var path = trimmed.Substring(7).Trim();
+                    if (string.IsNullOrEmpty(path))
                 {
                     Console.WriteLine("RUN-BC requires a path to a bytecode file.");
                     return;
@@ -454,7 +469,83 @@ namespace C_Hyphen
                     Console.WriteLine($"Unexpected error: {ex.Message}");
                     break;
             }
+            MvJsonError(ex, source);
+            TryRunAdoptIntelligence();
             Console.ResetColor();
+        }
+
+        static void MvJsonError(Exception ex, string? source)
+        {
+            int line = 0, column = 0, endLine = 0, endColumn = 0;
+            string kind = "error";
+            string message = ex.Message;
+            string type = ex.GetType().Name;
+            if (ex is ParseException pe)
+            {
+                line = pe.Line;
+                column = pe.Column;
+                endLine = pe.EndLine;
+                endColumn = pe.EndColumn;
+                kind = "parse";
+            }
+            else if (ex is RuntimeException re)
+            {
+                line = re.Line;
+                column = re.Column;
+                endLine = re.EndLine;
+                endColumn = re.EndColumn;
+                kind = "runtime";
+            }
+
+            string? snippet = null;
+            if (!string.IsNullOrEmpty(source) && line > 0)
+            {
+                var lines = source.Replace("\r", "").Split('\n');
+                var idx = line - 1;
+                if (idx >= 0 && idx < lines.Length) snippet = lines[idx];
+            }
+
+            var payload = new
+            {
+                type,
+                kind,
+                message,
+                line,
+                column,
+                endLine,
+                endColumn,
+                snippet,
+                source
+            };
+            var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = false });
+
+            try
+            {
+                var errPath = Path.Combine(ProjectRoot, "src", "ExeptErr.json");
+                var dir = Path.GetDirectoryName(errPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(errPath, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch { }
+        }
+
+        static void TryRunAdoptIntelligence()
+        {
+            try
+            {
+                EnsureAdoptIntelligenceInitialized();
+                Core_AdI.RunAsync().GetAwaiter().GetResult();
+            }
+            catch(Exception ex)
+            {
+                System.Console.WriteLine(ex.Message.ToString());
+            }
+        }
+        static void EnsureAdoptIntelligenceInitialized()
+        {
+            if (_adiInitialized) return;
+            Core_AdI.InitDefaults();
+            _adiInitialized = true;
         }
 
         static void PrintSourceLine(string? source, int line, int column)
@@ -541,7 +632,7 @@ namespace C_Hyphen
             return path;
         }
 
-        static string ResolveProjectRoot()
+        public static string ResolveProjectRoot()
         {
             bool LooksLikeRoot(string dir)
             {
