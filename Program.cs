@@ -64,6 +64,11 @@ namespace C_Hyphen
 
                 string upperInput = input.ToUpperInvariant();
                 if (upperInput == "EXIT" || upperInput == "QUIT") break;
+                if (upperInput == "HELP" || upperInput == "-H" || upperInput == "--HELP" || upperInput == "C-HELP")
+                {
+                    PrintHelp();
+                    continue;
+                }
 
                 if (upperInput.StartsWith("LXR-F ") || upperInput == "INSECT-F" || upperInput.StartsWith("INDEX-F "))
                 {
@@ -130,7 +135,7 @@ namespace C_Hyphen
                 string src;
                 if (flags.ContainsKey("fi"))
                 {
-                    var fp = ExpandPath(flags["fi"]!);
+                    var fp = ExpandPath(Unquote(flags["fi"]!));
                     if (!File.Exists(fp))
                     {
                         Console.WriteLine($"run-f: file not found: {flags["fi"]}");
@@ -181,9 +186,17 @@ namespace C_Hyphen
                         {
                             var interp = new Interpreter();
                             interp.Run(prog);
-                            Console.ForegroundColor = ConsoleColor.DarkMagenta;
-                            Console.WriteLine("\n*** Interpreter variables ***");
-                            foreach (var kv in interp.Vars) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                            var hasVars = interp.Vars.Any(kv => !string.IsNullOrEmpty(kv.Key));
+                            if (hasVars)
+                            {
+                                Console.ForegroundColor = ConsoleColor.DarkMagenta;
+                                Console.WriteLine("\n\n*** Interpreter variables ***");
+                                foreach (var kv in interp.Vars)
+                                {
+                                    if (!string.IsNullOrEmpty(kv.Key)) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                                }
+                                Console.WriteLine();
+                            }
                         }
                     }
                     catch (ParseException pe) { PrintError(pe); }
@@ -323,7 +336,7 @@ namespace C_Hyphen
                 string src;
                 if (flags.ContainsKey("fi"))
                 {
-                    var fp = ExpandPath(flags["fi"]!);
+                    var fp = ExpandPath(Unquote(flags["fi"]!));
                     if (!File.Exists(fp))
                     {
                         Console.WriteLine($"run-f: file not found: {flags["fi"]}");
@@ -373,10 +386,19 @@ namespace C_Hyphen
                     if (prog != null)
                     {
                         var interp = new Interpreter();
+
                         interp.Run(prog);
-                        Console.ForegroundColor = ConsoleColor.DarkMagenta;
-                            Console.WriteLine("\n*** Interpreter variables ***");
-                        foreach (var kv in interp.Vars) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                        var hasVars = interp.Vars.Any(kv => !string.IsNullOrEmpty(kv.Key));
+                        if (hasVars)
+                        {
+                            Console.ForegroundColor = ConsoleColor.DarkMagenta;
+                            Console.WriteLine("\n\n*** Interpreter variables ***");
+                            foreach (var kv in interp.Vars)
+                            {
+                                if (!string.IsNullOrEmpty(kv.Key)) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                            }
+                            Console.WriteLine();
+                        }
                     }
                 }
                 catch (ParseException pe) { PrintError(pe); return; }
@@ -403,7 +425,7 @@ namespace C_Hyphen
                     Console.WriteLine(asm);
                 }
             }
-            else if (upperInput == "C-HELP" || upperInput == "--C-HELP" || upperInput == "-CH")
+            else if (upperInput == "HELP" || upperInput == "--HELP" || upperInput == "-H")
             {
                 PrintHelp();
             }
@@ -449,16 +471,16 @@ namespace C_Hyphen
 
         static void PrintHelp()
         {
-            Console.WriteLine("C_Hyphen commands:");
+            Console.WriteLine("\nC-HYPHEN COMMANDS:\n");
             Console.WriteLine("  run-f <code>               - Run inline C_Hyphen code");
             Console.WriteLine("  run-f -fi <file>           - Run code from file");
             Console.WriteLine("  run-bc <file>              - Run precompiled bytecode (.bc)");
             Console.WriteLine("  ir-f <code|file>           - Emit ARM64 assembly for code");
             Console.WriteLine("  lxr-f/index-f/insect-f     - Lexer/parse commands with optional --out");
-            Console.WriteLine("  using/import \"file\"      - Import and execute another file");
+            Console.WriteLine("  using/import \"file\"        - Import and execute another file");
             Console.WriteLine("  diag [args]                - Run diagnostics script");
             Console.WriteLine("  help/-h/--help             - Show this help");
-            Console.WriteLine("  exit/quit                  - Leave REPL");
+            Console.WriteLine("  exit/quit                  - Leave REPL\n");
         }
 
         static List<string> SplitArgsPreserveQuotes(string input)
@@ -477,12 +499,14 @@ namespace C_Hyphen
                     {
                         inQuotes = true;
                         quoteChar = c;
+                        sb.Append(c);
                         continue;
                     }
                     if (quoteChar == c)
                     {
                         inQuotes = false;
                         quoteChar = '\0';
+                        sb.Append(c);
                         continue;
                     }
                 }
@@ -502,15 +526,6 @@ namespace C_Hyphen
             }
 
             if (sb.Length > 0) parts.Add(sb.ToString());
-
-            for (int i = 0; i < parts.Count; i++)
-            {
-                var token = parts[i];
-                if (token.Length >= 2 && ((token[0] == '"' && token[^1] == '"') || (token[0] == '\'' && token[^1] == '\'')))
-                {
-                    parts[i] = token.Substring(1, token.Length - 2);
-                }
-            }
             return parts;
         }
 
@@ -551,6 +566,14 @@ namespace C_Hyphen
             var cwd = Directory.GetCurrentDirectory();
             var baseDir = AppContext.BaseDirectory ?? cwd;
             return ProbeUp(cwd) ?? ProbeUp(baseDir) ?? cwd;
+        }
+
+        static string Unquote(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            if ((s.StartsWith("\"") && s.EndsWith("\"")) || (s.StartsWith("'") && s.EndsWith("'")))
+                return s.Substring(1, s.Length - 2);
+            return s;
         }
 
         static void EnsureLogDirectory()
@@ -601,10 +624,19 @@ namespace C_Hyphen
             if (prog != null)
             {
                 var interp = new Interpreter(source);
+
                 interp.Run(prog);
-                Console.ForegroundColor = ConsoleColor.DarkMagenta;
-                Console.WriteLine("\n*** Interpreter variables ***");
-                foreach (var kv in interp.Vars) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                var hasVars = interp.Vars.Any(kv => !string.IsNullOrEmpty(kv.Key));
+                if (hasVars)
+                {
+                    Console.ForegroundColor = ConsoleColor.DarkMagenta;
+                    Console.WriteLine("\n\n*** Interpreter variables ***");
+                    foreach (var kv in interp.Vars)
+                    {
+                        if (!string.IsNullOrEmpty(kv.Key)) Console.WriteLine($"{kv.Key} = {kv.Value}");
+                    }
+                    Console.WriteLine();
+                }
             }
         }
     }
