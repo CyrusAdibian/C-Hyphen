@@ -82,7 +82,7 @@ namespace C_Hyphen
                     string tail = upperInput.StartsWith("LXR-F ") || upperInput.StartsWith("INDEX-F ") ? cmdArg.Substring(cmdArg.IndexOf(' ') + 1).Trim() : cmdArg;
                     var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                     var parts = SplitArgsPreserveQuotes(tail);
-                    string remaining = null;
+                    string? remaining = null;
                     for (int i=0;i<parts.Count;i++)
                     {
                         var p = parts[i];
@@ -90,10 +90,10 @@ namespace C_Hyphen
                         else if (string.Equals(p, "-out", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["out"] = parts[i+1]; i++; }
                         else { remaining = remaining == null ? p : remaining + " " + p; }
                     }
-                    string inPath = null;
+                    string? inPath = null;
                     if (flags.ContainsKey("fi")) inPath = flags["fi"];
                     else if (!string.IsNullOrEmpty(remaining)) inPath = remaining.Trim();
-                    string outFile = flags.ContainsKey("out") ? flags["out"] : outPath;
+                    string? outFile = flags.ContainsKey("out") ? flags["out"] : outPath;
 
                     if (!string.IsNullOrEmpty(inPath) && File.Exists(inPath))
                     {
@@ -125,7 +125,7 @@ namespace C_Hyphen
                     var tail = input.Substring(6).Trim();
                     
                 var parts = SplitArgsPreserveQuotes(tail);
-                string remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                string? remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 for (int i=0;i<parts.Count;i++) { var p = parts[i]; if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["fi"] = parts[i+1]; i++; } else { remaining = remaining == null ? p : remaining + " " + p; } }
                 string src;
                 if (flags.ContainsKey("fi"))
@@ -303,10 +303,10 @@ namespace C_Hyphen
                 
                 string tail = cmdArg.Contains(' ') ? cmdArg.Substring(cmdArg.IndexOf(' ') + 1).Trim() : string.Empty;
                 var parts = SplitArgsPreserveQuotes(tail);
-                string remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                string? remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 for (int i=0;i<parts.Count;i++) { var p = parts[i]; if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["fi"] = parts[i+1]; i++; } else if (string.Equals(p, "-out", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["out"] = parts[i+1]; i++; } else { remaining = remaining == null ? p : remaining + " " + p; } }
-                string inPath = flags.ContainsKey("fi") ? flags["fi"] : remaining;
-                string outFile = flags.ContainsKey("out") ? flags["out"] : outPath;
+                string? inPath = flags.ContainsKey("fi") ? flags["fi"] : remaining;
+                string? outFile = flags.ContainsKey("out") ? flags["out"] : outPath;
                 if (!string.IsNullOrEmpty(inPath) && File.Exists(inPath)) { var fileContents = File.ReadAllText(inPath); Lexer.AddTokens(fileContents, allTokens); }
                 else if (!string.IsNullOrEmpty(inPath) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), inPath))) { var fileContents = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), inPath)); Lexer.AddTokens(fileContents, allTokens); }
                 else { if (upperInput.StartsWith("LXR-F ")) Lexer.ProcessLxrInsect(remaining ?? string.Empty, upperInput, allTokens); }
@@ -318,7 +318,7 @@ namespace C_Hyphen
                 var tail = trimmed.Substring(6).Trim();
                 
                 var parts = SplitArgsPreserveQuotes(tail);
-                string remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                string? remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 for (int i=0;i<parts.Count;i++) { var p = parts[i]; if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["fi"] = parts[i+1]; i++; } else { remaining = remaining == null ? p : remaining + " " + p; } }
                 string src;
                 if (flags.ContainsKey("fi"))
