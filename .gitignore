@@ -18,6 +18,11 @@ tests/**/obj/
 # Rider
 .idea/
 
+# Local artifacts and tool packages
+/artifacts/
+/logs/
+*.bc
+
 # NuGet artifacts
 *.nupkg
 project.assets.json
