@@ -141,7 +141,7 @@ CH_API int ch_load_tokens(const char* path, ch_token** tokens_out, uint32_t* cou
                 fclose(f);
                 return -11;
             }
-            buf[len] = 0; /* null terminator for convenience */
+            buf[len] = 0; 
             toks[i].value = buf;
         }
     }

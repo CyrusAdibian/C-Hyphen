@@ -33,4 +33,4 @@ CH_API void ch_free_buffer(void* data);
 }
 #endif
 
-#endif /* CH_BINARY_CODEC_H */
+#endif 

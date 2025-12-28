@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
+using System.Runtime.InteropServices;
 
 namespace C_Hyphen
 {
@@ -164,7 +165,7 @@ namespace C_Hyphen
                 catch (ParseException pe) { PrintError(pe, src); return; }
                 catch (RuntimeException re) { PrintError(re, src); return; }
                 catch (Exception ex) { PrintError(ex, src); return; }
-            }
+                }
                 else if (upperInput.StartsWith("RUN-BC "))
                 {
                     var path = input.Substring(7).Trim();
@@ -214,6 +215,16 @@ namespace C_Hyphen
                     {
                         PrintError(ex);
                     }
+                }
+                else if (upperInput.StartsWith("RUN-ASM "))
+                {
+                    var tail = input.Substring(8).Trim();
+                    RunArmAssembly(tail);
+                }
+                else if (upperInput.StartsWith("ASM-F "))
+                {
+                    var tail = input.Substring(6).Trim();
+                    EmitArmAssembly(tail);
                 }
                 else
                 {
@@ -423,6 +434,16 @@ namespace C_Hyphen
                     PrintError(ex);
                 }
             }
+            else if (upperInput.StartsWith("RUN-ASM "))
+            {
+                var tail = trimmed.Substring(8).Trim();
+                RunArmAssembly(tail);
+            }
+            else if (upperInput.StartsWith("ASM-F "))
+            {
+                var tail = trimmed.Substring(6).Trim();
+                EmitArmAssembly(tail);
+            }
             else if (upperInput.StartsWith("IR-F "))
             {
                 var tail = trimmed.Substring(5).Trim();
@@ -448,6 +469,192 @@ namespace C_Hyphen
             {
                 string result = Lexer.RunCommand(trimmed);
                 Console.WriteLine(result);
+            }
+        }
+
+        static void EmitArmAssembly(string tail)
+        {
+            var parts = SplitArgsPreserveQuotes(tail);
+            string? remaining = null;
+            string? fileArg = null;
+            string? outArg = null;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var p = parts[i];
+                if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i + 1 < parts.Count)
+                {
+                    fileArg = parts[++i];
+                }
+                else if (string.Equals(p, "-out", StringComparison.OrdinalIgnoreCase) && i + 1 < parts.Count)
+                {
+                    outArg = parts[++i];
+                }
+                else
+                {
+                    remaining = remaining == null ? p : remaining + " " + p;
+                }
+            }
+
+            string src;
+            if (!string.IsNullOrEmpty(fileArg))
+            {
+                var fp = ExpandPath(Unquote(fileArg));
+                if (!File.Exists(fp))
+                {
+                    Console.WriteLine($"asm-f: file not found: {fileArg}");
+                    Log($"asm-f: file not found: {fileArg}");
+                    return;
+                }
+                src = File.ReadAllText(fp);
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(remaining) && File.Exists(remaining)) src = File.ReadAllText(remaining);
+                else if (!string.IsNullOrEmpty(remaining) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining))) src = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining));
+                else src = remaining ?? string.Empty;
+            }
+
+            try
+            {
+                var toks = new List<Token>();
+                Lexer.AddTokens(src, toks);
+                var prog = Parser.ParseProgramFromTokens(toks, src);
+                if (prog == null) return;
+
+                var lowerer = new C_Hyphen.Codegen.IRLowerer("main");
+                var ir = lowerer.Lower(prog);
+                var alloc = new C_Hyphen.Codegen.LinearScanAllocator().Allocate(ir);
+                var asm = C_Hyphen.Codegen.CodegenArm64.Emit(ir, alloc);
+
+                if (!string.IsNullOrEmpty(outArg))
+                {
+                    var outPath = ExpandPath(Unquote(outArg));
+                    File.WriteAllText(outPath, asm);
+                    Console.WriteLine($"asm-f: wrote ARM64 assembly to {outPath}");
+                }
+                else
+                {
+                    Console.WriteLine(asm);
+                }
+            }
+            catch (ParseException pe) { PrintError(pe, src); }
+            catch (RuntimeException re) { PrintError(re, src); }
+            catch (Exception ex) { PrintError(ex, src); }
+        }
+
+        static (int ExitCode, string StdOut, string StdErr) RunProcess(string fileName, string arguments, string? workingDirectory = null)
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                Arguments = arguments,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            if (!string.IsNullOrEmpty(workingDirectory)) psi.WorkingDirectory = workingDirectory;
+
+            using var proc = Process.Start(psi);
+            if (proc == null) return (-1, string.Empty, "failed to start process");
+
+            string stdout = proc.StandardOutput.ReadToEnd();
+            string stderr = proc.StandardError.ReadToEnd();
+            proc.WaitForExit();
+            return (proc.ExitCode, stdout, stderr);
+        }
+
+        static string NormalizeAsmInput(string text)
+        {
+            var s = Unquote(text.Trim());
+            s = s.Replace("\\n", "\n").Replace("\\t", "\t");
+            return s;
+        }
+
+        static void RunArmAssembly(string tail)
+        {
+            var parts = SplitArgsPreserveQuotes(tail);
+            string? remaining = null;
+            string? fileArg = null;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var p = parts[i];
+                if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i + 1 < parts.Count)
+                {
+                    fileArg = parts[++i];
+                }
+                else
+                {
+                    remaining = remaining == null ? p : remaining + " " + p;
+                }
+            }
+
+            string src;
+            if (!string.IsNullOrEmpty(fileArg))
+            {
+                var fp = ExpandPath(Unquote(fileArg));
+                if (!File.Exists(fp))
+                {
+                    Console.WriteLine($"run-asm: file not found: {fileArg}");
+                    Log($"run-asm: file not found: {fileArg}");
+                    return;
+                }
+                src = File.ReadAllText(fp);
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(remaining) && File.Exists(remaining)) src = File.ReadAllText(remaining);
+                else if (!string.IsNullOrEmpty(remaining) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining))) src = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining));
+                else src = remaining ?? string.Empty;
+            }
+
+            src = NormalizeAsmInput(src);
+
+            if (string.IsNullOrWhiteSpace(src))
+            {
+                Console.WriteLine("run-asm: no assembly input provided");
+                return;
+            }
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "c_hyphen_asm");
+            try { Directory.CreateDirectory(tempDir); } catch { }
+
+            var asmPath = Path.Combine(tempDir, $"snippet_{Guid.NewGuid():N}.s");
+            var exePath = Path.Combine(tempDir, $"snippet_{Guid.NewGuid():N}" + (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ".exe" : string.Empty));
+
+            try
+            {
+                File.WriteAllText(asmPath, src);
+                var compile = RunProcess("clang", $"-o \"{exePath}\" \"{asmPath}\"");
+                if (compile.ExitCode != 0)
+                {
+                    Console.WriteLine("run-asm: assembly failed");
+                    if (!string.IsNullOrEmpty(compile.StdOut)) Console.WriteLine(compile.StdOut);
+                    if (!string.IsNullOrEmpty(compile.StdErr)) Console.WriteLine(compile.StdErr);
+                    return;
+                }
+
+                var run = RunProcess(exePath, string.Empty);
+                if (run.ExitCode != 0)
+                {
+                    Console.WriteLine($"run-asm: program exited with code {run.ExitCode}");
+                    if (!string.IsNullOrEmpty(run.StdOut)) Console.WriteLine(run.StdOut);
+                    if (!string.IsNullOrEmpty(run.StdErr)) Console.WriteLine(run.StdErr);
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(run.StdOut)) Console.WriteLine(run.StdOut);
+                if (!string.IsNullOrEmpty(run.StdErr)) Console.WriteLine(run.StdErr);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"run-asm: {ex.Message}");
+                Log($"run-asm: {ex}");
+            }
+            finally
+            {
+                try { if (File.Exists(asmPath)) File.Delete(asmPath); } catch { }
+                try { if (File.Exists(exePath)) File.Delete(exePath); } catch { }
             }
         }
 
@@ -566,6 +773,8 @@ namespace C_Hyphen
             Console.WriteLine("  run-f <code>               - Run inline C_Hyphen code");
             Console.WriteLine("  run-f -fi <file>           - Run code from file");
             Console.WriteLine("  run-bc <file>              - Run precompiled bytecode (.bc)");
+            Console.WriteLine("  run-asm <asm|file>         - Assemble + run raw ARM64 assembly");
+            Console.WriteLine("  asm-f <code|file> [-out p] - Emit ARM64 assembly (optionally write to file)");
             Console.WriteLine("  ir-f <code|file>           - Emit ARM64 assembly for code");
             Console.WriteLine("  lxr-f/index-f/insect-f     - Lexer/parse commands with optional --out");
             Console.WriteLine("  using/import \"file\"        - Import and execute another file");
