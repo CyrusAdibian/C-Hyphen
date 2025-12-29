@@ -726,7 +726,7 @@ namespace C_Hyphen
                 else
                 {
                     var peek = _ts.Peek();
-                    if (peek != null && peek.Value != ";" && peek.Value != "[")
+                    if (peek != null && (peek.Type == TokenType.Literal || (peek.Value != ";" && peek.Value != "[" && peek.Value != ")" && peek.Type != TokenType.Punctuator)))
                     {
                         Error("expected '=' or ';' after declaration", peek);
                         Synchronize();
@@ -787,7 +787,7 @@ namespace C_Hyphen
             else
             {
                 var peek = _ts.Peek();
-                if (peek != null && peek.Value != ";")
+                if (peek != null && (peek.Type == TokenType.Literal || (peek.Value != ";" && peek.Value != ")" && peek.Type != TokenType.Punctuator)))
                 {
                     Error("expected '=' or ';' after declaration", peek);
                     Synchronize();

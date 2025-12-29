@@ -1,0 +1,11 @@
+{
+  "type": "RuntimeException",
+  "kind": "runtime",
+  "message": "Undefined variable \u0027X\u0027",
+  "line": 1,
+  "column": 4,
+  "endLine": 1,
+  "endColumn": 4,
+  "snippet": "if(X\u003E2){pRINtln(\u0022sdj);",
+  "source": "if(X\u003E2){pRINtln(\u0022sdj);"
+}
