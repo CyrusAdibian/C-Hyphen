@@ -1,11 +1,11 @@
 {
   "type": "RuntimeException",
   "kind": "runtime",
-  "message": "Undefined variable \u0027X\u0027",
+  "message": "Namespace \u0027std\u0027 requires \u0027using std;\u0027",
   "line": 1,
-  "column": 4,
+  "column": 1,
   "endLine": 1,
-  "endColumn": 4,
-  "snippet": "if(X\u003E2){pRINtln(\u0022sdj);",
-  "source": "if(X\u003E2){pRINtln(\u0022sdj);"
+  "endColumn": 1,
+  "snippet": "std::cout \u003C\u003C \u0022hello from DSL\u0022 \u003C\u003C endl;",
+  "source": "std::cout \u003C\u003C \u0022hello from DSL\u0022 \u003C\u003C endl;\n"
 }

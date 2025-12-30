@@ -18,6 +18,7 @@ tests/**/obj/
 
 # Rider
 .idea/
+.DS_Store
 
 # Local artifacts and tool packages
 /artifacts/

@@ -23,8 +23,12 @@ namespace C_Hyphen
             private readonly string[]? _sourceLines;
             private readonly Stack<ClassInfo?> _classStack = new();
             private static readonly MathMarker _mathMarker = new();
+            private static readonly StdNamespace _stdMarker = new();
+            private bool _stdEnabled = false;
+            private static readonly List<string> _stdMathAliases = new() { "sin","cos","tan","sqrt","abs","floor","ceil","round","exp","log","pow","min","max" };
 
             private sealed class MathMarker { }
+            private sealed class StdNamespace { }
 
             public Interpreter(string? source = null)
             {
@@ -303,6 +307,12 @@ namespace C_Hyphen
                     if (_classes.TryGetValue(id.Name, out var ci)) return ci;
                     if (string.Equals(id.Name, "Math", StringComparison.OrdinalIgnoreCase) || string.Equals(id.Name, "System.Math", StringComparison.OrdinalIgnoreCase))
                         return _mathMarker;
+                    if (string.Equals(id.Name, "std", StringComparison.OrdinalIgnoreCase) || string.Equals(id.Name, "stdio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!_stdEnabled)
+                            throw new RuntimeException("Namespace 'std' requires 'using std;'", id.Line, id.Column);
+                        return _stdMarker;
+                    }
                     var suggestion = SuggestName(id.Name, _vars.Keys.Concat(_classes.Keys));
                     var msg = $"Undefined variable '{id.Name}'";
                     if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
@@ -396,6 +406,15 @@ namespace C_Hyphen
                     }
                     return null;
                 }
+                if (string.Equals(call.Callee, "Input", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (call.Args.Count > 0)
+                    {
+                        var prompt = EvalExpr(call.Args[0]);
+                        Console.Write(prompt?.ToString() ?? string.Empty);
+                    }
+                    return Console.ReadLine() ?? string.Empty;
+                }
                 
                 if (call.Target != null)
                 {
@@ -427,6 +446,10 @@ namespace C_Hyphen
                     if (targetVal is MathMarker)
                     {
                         return EvalMath(call);
+                    }
+                    if (targetVal is StdNamespace)
+                    {
+                        return EvalStd(call);
                     }
                     throw new RuntimeException($"Cannot call '{call.Callee}' on target", call.Line, call.Column);
                 }
@@ -558,6 +581,12 @@ namespace C_Hyphen
                 if (rawPath.StartsWith("\"") && rawPath.EndsWith("\"")) rawPath = rawPath.Substring(1, rawPath.Length - 2);
                 if (string.IsNullOrEmpty(rawPath)) return;
 
+                if (string.Equals(rawPath, "std", StringComparison.OrdinalIgnoreCase) || string.Equals(rawPath, "stdio", StringComparison.OrdinalIgnoreCase))
+                {
+                    _stdEnabled = true;
+                    return;
+                }
+
                 var fullPath = ResolvePath(rawPath);
                 if (fullPath == null || !File.Exists(fullPath))
                 {
@@ -656,6 +685,7 @@ namespace C_Hyphen
                     throw new RuntimeException(msg, ma.Line, ma.Column);
                 }
                 if (target is MathMarker) return _mathMarker;
+                if (target is StdNamespace) return _stdMarker;
                 throw new RuntimeException($"Cannot access member '{ma.Member}'", ma.Line, ma.Column);
             }
 
@@ -742,6 +772,113 @@ namespace C_Hyphen
                         if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
                         throw new RuntimeException(msg, call.Line, call.Column);
                 }
+            }
+
+            private object? EvalStd(CallExpr call)
+            {
+                var name = call.Callee.ToLowerInvariant();
+                if (name is "cout" or "print" or "printf" or "puts")
+                {
+                    foreach (var arg in call.Args)
+                    {
+                        var val = EvalExpr(arg);
+                        Console.Write(val?.ToString() ?? "null");
+                    }
+                    return null;
+                }
+                if (name is "println" or "putln")
+                {
+                    foreach (var arg in call.Args)
+                    {
+                        var val = EvalExpr(arg);
+                        Console.WriteLine(val?.ToString() ?? "null");
+                    }
+                    return null;
+                }
+                if (name is "read" or "readln")
+                {
+                    if (call.Args.Count > 0)
+                    {
+                        var prompt = EvalExpr(call.Args[0]);
+                        Console.Write(prompt?.ToString() ?? "");
+                    }
+                    return Console.ReadLine() ?? "";
+                }
+                if (name is "readint")
+                {
+                    if (call.Args.Count > 0)
+                    {
+                        var prompt = EvalExpr(call.Args[0]);
+                        Console.Write(prompt?.ToString() ?? "");
+                    }
+                    var line = Console.ReadLine();
+                    return long.TryParse(line, out var n) ? n : 0L;
+                }
+                if (name is "readdouble")
+                {
+                    if (call.Args.Count > 0)
+                    {
+                        var prompt = EvalExpr(call.Args[0]);
+                        Console.Write(prompt?.ToString() ?? "");
+                    }
+                    var line = Console.ReadLine();
+                    return double.TryParse(line, out var d) ? d : 0.0;
+                }
+                if (name == "len" && call.Args.Count == 1)
+                {
+                    var v = EvalExpr(call.Args[0]);
+                    if (v is string s) return (long)s.Length;
+                    if (v is object?[] arr) return (long)arr.Length;
+                    if (v is List<object?> list) return (long)list.Count;
+                    return 0L;
+                }
+                if (name == "push" && call.Args.Count == 2)
+                {
+                    var target = EvalExpr(call.Args[0]);
+                    var val = EvalExpr(call.Args[1]);
+                    if (target is List<object?> list)
+                    {
+                        list.Add(val);
+                        return list;
+                    }
+                    if (target is object?[] arr)
+                    {
+                        var l = arr.ToList();
+                        l.Add(val);
+                        return l.ToArray();
+                    }
+                    if (target == null)
+                    {
+                        var l = new List<object?> { val };
+                        return l;
+                    }
+                    throw new RuntimeException("push target not a list/array", call.Line, call.Column);
+                }
+                if (name == "pop" && call.Args.Count == 1)
+                {
+                    var target = EvalExpr(call.Args[0]);
+                    if (target is List<object?> list)
+                    {
+                        if (list.Count == 0) return null;
+                        var last = list[^1];
+                        list.RemoveAt(list.Count - 1);
+                        return last;
+                    }
+                    if (target is object?[] arr)
+                    {
+                        if (arr.Length == 0) return null;
+                        var l = arr.ToList();
+                        var last = l[^1];
+                        l.RemoveAt(l.Count - 1);
+                        return last;
+                    }
+                    throw new RuntimeException("pop target not a list/array", call.Line, call.Column);
+                }
+                if (_stdMathAliases.Contains(name))
+                {
+                    return EvalMath(new CallExpr(call.Callee, call.Args, null) { Line = call.Line, Column = call.Column });
+                }
+                throw new RuntimeException($"Unsupported std member '{call.Callee}'", call.Line, call.Column);
             }
 
             private object? EvalBinary(string op, object? left, object? right)

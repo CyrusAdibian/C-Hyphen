@@ -13,6 +13,7 @@ namespace C_Hyphen
         private static readonly string ProjectRoot = ResolveProjectRoot();
         private static readonly string LogsDir = Path.Combine(ProjectRoot, "logs");
         private static readonly string MainLogPath = Path.Combine(LogsDir, "Main.log");
+        private static Interpreter? _sharedInterpreter;
         private static bool _adiInitialized;
         public static void Main(string[] args)
         {
@@ -24,11 +25,12 @@ namespace C_Hyphen
             if (args != null && args.Length >= 2 && (args[0] == "--run" || args[0] == "-r"))
             {
                 var input = string.Join(" ", args, 1, args.Length - 1).Trim();
+                if (input == "-") input = "run-f -";
                 if (!string.IsNullOrEmpty(input))
                 {
                     try
                     {
-                        HandleCommand(input);
+                        HandleCommand(input, useSharedInterpreter: input.TrimStart().StartsWith("run-f", StringComparison.OrdinalIgnoreCase));
                     }
                     catch (ParseException pe)
                     {
@@ -50,6 +52,22 @@ namespace C_Hyphen
                     }
                 }
                 return; 
+            }
+            if (args != null && args.Length >= 1 && string.Equals(args[0], "--run-stdin", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var stdin = Console.In.ReadToEnd();
+                    if (!string.IsNullOrWhiteSpace(stdin))
+                    {
+                        HandleCommand("run-f " + stdin);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    PrintError(ex);
+                }
+                return;
             }
 
             var allTokens = new List<Token>();
@@ -129,38 +147,49 @@ namespace C_Hyphen
                     RunDiagnostics(diagArgs);
                     continue;
                 }
-                else if (upperInput.StartsWith("RUN-F "))
+                else if (upperInput.StartsWith("RUN-F ") || upperInput.StartsWith("UN-F "))
                 {
-                    var tail = input.Substring(6).Trim();
+                    int spaceIdx = input.IndexOf(' ');
+                    var tail = spaceIdx >= 0 ? input.Substring(spaceIdx + 1).Trim() : string.Empty;
                     
                 var parts = SplitArgsPreserveQuotes(tail);
                 string? remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 for (int i=0;i<parts.Count;i++) { var p = parts[i]; if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["fi"] = parts[i+1]; i++; } else { remaining = remaining == null ? p : remaining + " " + p; } }
                 string src;
+                string? includeBase = null;
                 if (flags.ContainsKey("fi"))
                 {
-                    var fp = ExpandPath(Unquote(flags["fi"]!));
-                    if (!File.Exists(fp))
+                    var fpRaw = Unquote(flags["fi"]!);
+                    if (fpRaw == "-") src = Console.In.ReadToEnd();
+                    else
                     {
-                        Console.WriteLine($"run-f: file not found: {flags["fi"]}");
-                        Log($"run-f: file not found: {flags["fi"]}");
-                        continue;
+                        var fp = ExpandPath(fpRaw);
+                        if (!File.Exists(fp))
+                        {
+                            Console.WriteLine($"run-f: file not found: {flags["fi"]}");
+                            Log($"run-f: file not found: {flags["fi"]}");
+                            continue;
+                        }
+                        src = File.ReadAllText(fp);
+                        includeBase = Path.GetDirectoryName(Path.GetFullPath(fp));
                     }
-                    src = File.ReadAllText(fp);
                 }
                 else
                 {
                     
-                    if (!string.IsNullOrEmpty(remaining) && File.Exists(remaining)) src = File.ReadAllText(remaining);
-                    else if (!string.IsNullOrEmpty(remaining) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining))) src = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining));
+                    if (IsInputFunction(remaining)) src = ReadInputFromConsole();
+                    else if (remaining == "-") src = Console.In.ReadToEnd();
+                    else if (!string.IsNullOrEmpty(remaining) && File.Exists(remaining)) { src = File.ReadAllText(remaining); includeBase = Path.GetDirectoryName(Path.GetFullPath(remaining)); }
+                    else if (!string.IsNullOrEmpty(remaining) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining))) { var full = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining); src = File.ReadAllText(full); includeBase = Path.GetDirectoryName(Path.GetFullPath(full)); }
                         else src = remaining ?? string.Empty;
                     }
+                src = PreprocessIncludes(src, includeBase);
 
                 var toks = new List<Token>();
                 Lexer.AddTokens(src, toks);
                 try
                 {
-                    RunFromBinaryTokens(toks, src);
+                    RunFromBinaryTokens(toks, src, useSharedInterpreter: true);
                 }
                 catch (ParseException pe) { PrintError(pe, src); return; }
                 catch (RuntimeException re) { PrintError(re, src); return; }
@@ -200,7 +229,7 @@ namespace C_Hyphen
                             if (hasVars)
                             {
                                 Console.ForegroundColor = ConsoleColor.DarkMagenta;
-                                Console.WriteLine("\n\n*** Interpreter variables ***");
+                                Console.WriteLine("\n*** Interpreter variables ***");
                                 foreach (var kv in interp.Vars)
                                 {
                                     if (!string.IsNullOrEmpty(kv.Key)) Console.WriteLine($"{kv.Key} = {kv.Value}");
@@ -305,7 +334,7 @@ namespace C_Hyphen
             }
         }
 
-        static void HandleCommand(string input)
+        static void HandleCommand(string input, bool useSharedInterpreter = false)
         {
             var trimmed = input.Trim();
             if (string.IsNullOrEmpty(trimmed)) return;
@@ -346,42 +375,57 @@ namespace C_Hyphen
                 Parser.ParseTokens(allTokens, outFile);
                 allTokens.Clear();
             }
-            else if (upperInput.StartsWith("RUN-F "))
+            else if (upperInput.StartsWith("RUN-F ") || upperInput.StartsWith("UN-F "))
             {
-                var tail = trimmed.Substring(6).Trim();
+                int spaceIdx = trimmed.IndexOf(' ');
+                var tail = spaceIdx >= 0 ? trimmed.Substring(spaceIdx + 1).Trim() : string.Empty;
                 
                 var parts = SplitArgsPreserveQuotes(tail);
                 string? remaining = null; var flags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 for (int i=0;i<parts.Count;i++) { var p = parts[i]; if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i+1<parts.Count) { flags["fi"] = parts[i+1]; i++; } else { remaining = remaining == null ? p : remaining + " " + p; } }
                 string src;
+                string? includeBase = null;
                 if (flags.ContainsKey("fi"))
                 {
-                    var fp = ExpandPath(Unquote(flags["fi"]!));
-                    if (!File.Exists(fp))
+                    var fpRaw = Unquote(flags["fi"]!);
+                    if (fpRaw == "-")
                     {
-                        Console.WriteLine($"run-f: file not found: {flags["fi"]}");
-                        Log($"run-f: file not found: {flags["fi"]}");
-                        return;
+                        src = Console.In.ReadToEnd();
                     }
-                    src = File.ReadAllText(fp);
+                    else
+                    {
+                        var fp = ExpandPath(fpRaw);
+                        if (!File.Exists(fp))
+                        {
+                            Console.WriteLine($"run-f: file not found: {flags["fi"]}");
+                            Log($"run-f: file not found: {flags["fi"]}");
+                            return;
+                        }
+                        src = File.ReadAllText(fp);
+                        includeBase = Path.GetDirectoryName(Path.GetFullPath(fp));
+                    }
                 }
                 else
                 {
                     
-                    if (!string.IsNullOrEmpty(remaining) && File.Exists(remaining)) src = File.ReadAllText(remaining);
-                    else if (!string.IsNullOrEmpty(remaining) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining))) src = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining));
+                    if (IsInputFunction(remaining)) src = ReadInputFromConsole();
+                    else if (remaining == "-") src = Console.In.ReadToEnd();
+                    else if (!string.IsNullOrEmpty(remaining) && File.Exists(remaining)) { src = File.ReadAllText(remaining); includeBase = Path.GetDirectoryName(Path.GetFullPath(remaining)); }
+                    else if (!string.IsNullOrEmpty(remaining) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining))) 
+                    { var full = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining); src = File.ReadAllText(full); includeBase = Path.GetDirectoryName(Path.GetFullPath(full)); }
                     else src = remaining ?? string.Empty;
                 }
+                src = PreprocessIncludes(src, includeBase);
 
-                    var toks = new List<Token>();
-                    Lexer.AddTokens(src, toks);
-                    try
-                    {
-                        RunFromBinaryTokens(toks, src);
-                    }
-                    catch (ParseException pe) { PrintError(pe, src); }
-                    catch (RuntimeException re) { PrintError(re, src); }
-                    catch (Exception ex) { PrintError(ex, src); }
+                var toks = new List<Token>();
+                Lexer.AddTokens(src, toks);
+                try
+                {
+                    RunFromBinaryTokens(toks, src, useSharedInterpreter: true);
+                }
+                catch (ParseException pe) { PrintError(pe, src); }
+                catch (RuntimeException re) { PrintError(re, src); }
+                catch (Exception ex) { PrintError(ex, src); }
                 }
                 else if (upperInput.StartsWith("RUN-BC "))
                 {
@@ -469,6 +513,21 @@ namespace C_Hyphen
             {
                 string result = Lexer.RunCommand(trimmed);
                 Console.WriteLine(result);
+            }
+            if (upperInput == "RUN-STDIN")
+            {
+                try
+                {
+                    var stdin = Console.In.ReadToEnd();
+                    if (!string.IsNullOrWhiteSpace(stdin))
+                    {
+                        HandleCommand("run-f " + stdin);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    PrintError(ex);
+                }
             }
         }
 
@@ -771,7 +830,9 @@ namespace C_Hyphen
         {
             Console.WriteLine("\nC-HYPHEN COMMANDS:\n");
             Console.WriteLine("  run-f <code>               - Run inline C_Hyphen code");
+            Console.WriteLine("  un-f <code>               - Alias for run-f");
             Console.WriteLine("  run-f -fi <file>           - Run code from file");
+            Console.WriteLine("  run-f Input()              - Prompt for code via console until Ctrl+D/Z");
             Console.WriteLine("  run-bc <file>              - Run precompiled bytecode (.bc)");
             Console.WriteLine("  run-asm <asm|file>         - Assemble + run raw ARM64 assembly");
             Console.WriteLine("  asm-f <code|file> [-out p] - Emit ARM64 assembly (optionally write to file)");
@@ -876,6 +937,68 @@ namespace C_Hyphen
             return s;
         }
 
+        static bool IsInputFunction(string? text)
+        {
+            return !string.IsNullOrEmpty(text) && text.Trim().Equals("INPUT()", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static string ReadInputFromConsole()
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("Input(): enter code, then press Ctrl+D (Ctrl+Z on Windows) when done.");
+            Console.ResetColor();
+            return Console.In.ReadToEnd();
+        }
+
+        static string PreprocessIncludes(string src, string? baseDir = null, HashSet<string>? seen = null)
+        {
+            if (string.IsNullOrEmpty(src)) return src;
+            baseDir ??= Directory.GetCurrentDirectory();
+            seen ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            var sb = new StringBuilder();
+            var lines = src.Replace("\r", "").Split('\n');
+            foreach (var line in lines)
+            {
+                var trimmed = line.TrimStart();
+                if (trimmed.StartsWith("#Include", StringComparison.OrdinalIgnoreCase))
+                {
+                    var arg = trimmed.Substring(8).Trim();
+                    if (arg.Length == 0) continue;
+                    var pathToken = arg;
+                    if (pathToken.StartsWith("<") && pathToken.EndsWith(">") && pathToken.Length > 2)
+                    {
+                        pathToken = pathToken.Substring(1, pathToken.Length - 2);
+                    }
+                    else
+                    {
+                        pathToken = Unquote(pathToken);
+                    }
+                    var candidate = ExpandPath(pathToken);
+                    if (!Path.IsPathRooted(candidate)) candidate = Path.Combine(baseDir, candidate);
+                    candidate = Path.GetFullPath(candidate);
+                    if (seen.Contains(candidate))
+                    {
+                        Log($"#Include skipped (circular): {candidate}");
+                        continue;
+                    }
+                    if (!File.Exists(candidate))
+                    {
+                        Log($"#Include not found: {candidate}");
+                        sb.AppendLine(line);
+                        continue;
+                    }
+                    seen.Add(candidate);
+                    var included = File.ReadAllText(candidate);
+                    var processed = PreprocessIncludes(included, Path.GetDirectoryName(candidate) ?? baseDir, seen);
+                    sb.AppendLine(processed);
+                    continue;
+                }
+                sb.AppendLine(line);
+            }
+            return sb.ToString();
+        }
+
         static void EnsureLogDirectory()
         {
             try
@@ -895,7 +1018,7 @@ namespace C_Hyphen
             catch { }
         }
 
-        static void RunFromBinaryTokens(List<Token> toks, string? source = null)
+        static void RunFromBinaryTokens(List<Token> toks, string? source = null, bool useSharedInterpreter = false)
         {
             var tempPath = Path.Combine(Path.GetTempPath(), $"c_hyphen_{Guid.NewGuid():N}.bc");
             try
@@ -904,12 +1027,12 @@ namespace C_Hyphen
                 {
                     BinaryCodec.WriteTokens(tempPath, toks);
                     var loaded = BinaryCodec.LoadTokens(tempPath);
-                    RunProgramFromTokens(loaded, source);
+                    RunProgramFromTokens(loaded, source, useSharedInterpreter);
                 }
                 catch (IOException)
                 {
                     
-                    RunProgramFromTokens(toks, source);
+                    RunProgramFromTokens(toks, source, useSharedInterpreter);
                 }
             }
             finally
@@ -918,12 +1041,21 @@ namespace C_Hyphen
             }
         }
 
-        static void RunProgramFromTokens(List<Token> toks, string? source)
+        static void RunProgramFromTokens(List<Token> toks, string? source, bool useSharedInterpreter)
         {
             var prog = Parser.ParseProgramFromTokens(toks, source);
             if (prog != null)
             {
-                var interp = new Interpreter(source);
+                Interpreter interp;
+                if (useSharedInterpreter)
+                {
+                    _sharedInterpreter ??= new Interpreter();
+                    interp = _sharedInterpreter;
+                }
+                else
+                {
+                    interp = new Interpreter(source);
+                }
 
                 interp.Run(prog);
                 var hasVars = interp.Vars.Any(kv => !string.IsNullOrEmpty(kv.Key));

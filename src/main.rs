@@ -35,11 +35,12 @@ struct Token {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 5 {
-        eprintln!("Usage: {} emit --src <file>|--ast-json <file> --out <file>", args.get(0).map(|s| s.as_str()).unwrap_or("c-hyphen"));
+        eprintln!("Usage: {} emit (--src <file>|--input <text or ->|--ast-json <file>) --out <file>", args.get(0).map(|s| s.as_str()).unwrap_or("c-hyphen"));
         std::process::exit(1);
     }
 
     let mut src_path: Option<String> = None;
+    let mut input_text: Option<String> = None;
     let mut ast_path: Option<String> = None;
     let mut out_path: Option<String> = None;
 
@@ -47,6 +48,7 @@ fn main() {
     while i < args.len() {
         match args[i].as_str() {
             "--src" => { if i+1 < args.len() { src_path = Some(args[i+1].clone()); i+=1; } },
+            "--input" => { if i+1 < args.len() { input_text = Some(args[i+1].clone()); i+=1; } },
             "--ast-json" => { if i+1 < args.len() { ast_path = Some(args[i+1].clone()); i+=1; } },
             "--out" => { if i+1 < args.len() { out_path = Some(args[i+1].clone()); i+=1; } },
             _ => {}
@@ -57,8 +59,8 @@ fn main() {
     let out = out_path.unwrap_or_else(|| { eprintln!("--out is required"); std::process::exit(1) });
 
     if let Some(ast) = ast_path {
-        if src_path.is_some() {
-            eprintln!("Specify either --src or --ast-json, not both");
+        if src_path.is_some() || input_text.is_some() {
+            eprintln!("Specify only one of --src, --input, or --ast-json");
             std::process::exit(1);
         }
         let data = read_to_vec(&ast).unwrap_or_else(|e| { eprintln!("Failed to read ast json: {}", e); std::process::exit(1)});
@@ -66,8 +68,23 @@ fn main() {
         return;
     }
 
-    let src = src_path.unwrap_or_else(|| { eprintln!("--src or --ast-json is required"); std::process::exit(1) });
-    let text = read_to_string(&src).unwrap_or_else(|e| { eprintln!("Failed to read source: {}", e); std::process::exit(1)});
+    if src_path.is_some() && input_text.is_some() {
+        eprintln!("Specify only one of --src, --input, or --ast-json");
+        std::process::exit(1);
+    }
+
+    let text = if let Some(raw) = input_text {
+        if raw == "-" {
+            let mut buf = String::new();
+            io::stdin().read_to_string(&mut buf).unwrap_or_else(|e| { eprintln!("Failed to read stdin: {}", e); std::process::exit(1)});
+            buf
+        } else {
+            raw
+        }
+    } else {
+        let src = src_path.unwrap_or_else(|| { eprintln!("--src, --input, or --ast-json is required"); std::process::exit(1) });
+        read_to_string(&src).unwrap_or_else(|e| { eprintln!("Failed to read source: {}", e); std::process::exit(1)})
+    };
     let tokens = lex(&text);
     write_tokens_binary(&out, &tokens).unwrap_or_else(|e| { eprintln!("Failed to write output: {}", e); std::process::exit(1)});
 }
