@@ -795,6 +795,12 @@ namespace C_Hyphen
                     }
                     return null;
                 }
+                if (name is "clear" or "cls")
+                {
+                    try { Console.Clear(); }
+                    catch { for (int i = 0; i < 50; i++) Console.WriteLine(); }
+                    return null;
+                }
                 if (name is "read" or "readln")
                 {
                     if (call.Args.Count > 0)
