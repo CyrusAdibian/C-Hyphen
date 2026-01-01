@@ -17,10 +17,6 @@ tests/**/obj/
 *.iml
 linguist/
 
-# Rider
-.idea/
-.DS_Store
-
 # Local artifacts and tool packages
 /artifacts/
 /logs/
@@ -30,6 +26,18 @@ linguist/
 *.nupkg
 project.assets.json
 
+# Node packages
+node_modules/
+SyntaxTm/node_modules/
+SyntaxTm/VSC-Extension/node_modules/
+
+# VS Code extension build artifacts
+tmp_manifest/
+tmp_vsix/
+*.vsix
+
 # Misc
 *.log
 /target
+Binary/lsp_server
+:

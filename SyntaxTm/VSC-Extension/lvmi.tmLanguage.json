@@ -1,0 +1,390 @@
+{
+  "name": "C-Hyphen",
+  "scopeName": "source.lvmi",
+  "fileTypes": [
+    "lvmi"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#preprocessor"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#type-definitions"
+    },
+    {
+      "include": "#function-definitions"
+    },
+    {
+      "include": "#namespace-usings"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#identifiers"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "type-definitions": {
+      "patterns": [
+        {
+          "name": "meta.type.definition.lvmi",
+          "begin": "(?i:\\b(class|enum|interface))\\s+([A-Za-z_]\\w*)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.declaration.type.lvmi"
+            },
+            "2": {
+              "name": "entity.name.type.lvmi"
+            }
+          },
+          "end": "(?=\\s*\\{)",
+          "patterns": [
+            {
+              "name": "meta.type.inheritance.lvmi",
+              "begin": "\\b(?i:(extends|implements))\\b",
+              "beginCaptures": {
+                "1": {
+                  "name": "keyword.other.inheritance.lvmi"
+                }
+              },
+              "end": "(?=\\s*\\{)",
+              "patterns": [
+                {
+                  "name": "entity.other.inherited-class.lvmi",
+                  "match": "\\b[A-Za-z_]\\w*\\b"
+                },
+                {
+                  "name": "punctuation.separator.inheritance.lvmi",
+                  "match": ","
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "function-definitions": {
+      "patterns": [
+        {
+          "name": "meta.function.definition.lvmi",
+          "begin": "(?i:\\b(?:(public|private|protected)\\s+)?(?:(static)\\s+)?(func|function)\\s+([A-Za-z_]\\w*)\\s*(\\())",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.modifier.access.lvmi"
+            },
+            "2": {
+              "name": "storage.modifier.static.lvmi"
+            },
+            "3": {
+              "name": "keyword.declaration.function.lvmi"
+            },
+            "4": {
+              "name": "entity.name.function.lvmi"
+            },
+            "5": {
+              "name": "punctuation.definition.parameters.begin.lvmi"
+            }
+          },
+          "end": "\\)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.parameters.end.lvmi"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#strings"
+            },
+            {
+              "include": "#numbers"
+            },
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#constants"
+            },
+            {
+              "include": "#operators"
+            },
+            {
+              "include": "#keywords"
+            },
+            {
+              "name": "variable.parameter.lvmi",
+              "match": "(?<!\\.)\\b[A-Za-z_]\\w*\\b(?=\\s*(?:,|\\)|=|\\[))"
+            },
+            {
+              "name": "punctuation.separator.parameter.lvmi",
+              "match": ","
+            }
+          ]
+        }
+      ]
+    },
+    "namespace-usings": {
+      "patterns": [
+        {
+          "name": "meta.namespace.using.lvmi",
+          "begin": "(?i:\\busing)\\b",
+          "beginCaptures": {
+            "0": {
+              "name": "keyword.control.import.lvmi"
+            }
+          },
+          "end": ";",
+          "patterns": [
+            {
+              "name": "support.namespace.lvmi",
+              "match": "\\b[A-Za-z_][\\w.]*\\b"
+            },
+            {
+              "name": "punctuation.accessor.namespace.lvmi",
+              "match": "\\."
+            }
+          ]
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.lvmi",
+          "begin": "//",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.lvmi"
+            }
+          },
+          "end": "$\\n?"
+        },
+        {
+          "name": "comment.block.lvmi",
+          "begin": "/\\*",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.begin.lvmi"
+            }
+          },
+          "end": "\\*/",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.end.lvmi"
+            }
+          },
+          "patterns": [
+            {
+              "match": "\\*/",
+              "name": "invalid.illegal.stray-end-of-comment.lvmi"
+            }
+          ]
+        }
+      ]
+    },
+    "preprocessor": {
+      "patterns": [
+        {
+          "name": "meta.preprocessor.include.lvmi",
+          "begin": "^\\s*(#\\s*(?:Include|include))\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.import.lvmi"
+            }
+          },
+          "end": "$",
+          "patterns": [
+            {
+              "match": "\"[^\"]*\"",
+              "name": "string.quoted.double.lvmi"
+            },
+            {
+              "match": "\\S+",
+              "name": "string.unquoted.lvmi"
+            }
+          ]
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.lvmi",
+          "begin": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.lvmi"
+            }
+          },
+          "end": "\"",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.lvmi"
+            }
+          },
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.lvmi"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.lvmi",
+          "begin": "'",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.lvmi"
+            }
+          },
+          "end": "'",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.lvmi"
+            }
+          },
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.lvmi"
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.lvmi",
+          "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.lvmi",
+          "match": "\\b(?i:(if|else|for|while|switch|case|default|break|continue|try|catch|finally|throw|return|async|await|yield|debugger))\\b"
+        },
+        {
+          "name": "keyword.declaration.lvmi",
+          "match": "\\b(?i:(class|enum|interface|func|function|static|public|private|protected|abstract|final|const|mut|extends|implements|import|package|using|inject|insert|isasync|unique|shared|system|out|any|endl))\\b"
+        },
+        {
+          "name": "keyword.operator.new.lvmi",
+          "match": "\\b(?i:new)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.lvmi",
+          "match": "\\b(?i:(void|int|float|double|bool|boolean|string|char|character|byte|short|long|uint|ulong|ushort|sbyte|decimal|text|object|dynamic|unit|var|let|cost|super|this))\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.lvmi",
+          "match": "\\b(?i:(true|false|null))\\b"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "meta.function-call.lvmi",
+          "match": "\\b([A-Za-z_]\\w*)\\s*(?=\\()",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.call.lvmi"
+            }
+          }
+        },
+        {
+          "name": "variable.other.property.lvmi",
+          "match": "(?<=\\.)[A-Za-z_]\\w*"
+        },
+        {
+          "name": "variable.other.readwrite.lvmi",
+          "match": "\\b[A-Za-z_]\\w*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.lvmi",
+          "match": ">>>?=|>>=?|<<=?|\\+\\+|--|==|!=|<=|>=|&&|\\|\\||->|=>|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|\\+|-|\\*|/|%|=|!|<|>|&|\\||\\^|~"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.block.begin.lvmi constant.character.symbol.lvmi",
+          "match": "\\{"
+        },
+        {
+          "name": "punctuation.section.block.end.lvmi constant.character.symbol.lvmi",
+          "match": "\\}"
+        },
+        {
+          "name": "punctuation.section.parens.begin.lvmi constant.character.symbol.lvmi",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.section.parens.end.lvmi constant.character.symbol.lvmi",
+          "match": "\\)"
+        },
+        {
+          "name": "punctuation.section.brackets.begin.lvmi constant.character.symbol.lvmi",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.brackets.end.lvmi constant.character.symbol.lvmi",
+          "match": "\\]"
+        },
+        {
+          "name": "punctuation.separator.delimiter.lvmi constant.character.symbol.lvmi",
+          "match": ";|,"
+        },
+        {
+          "name": "punctuation.accessor.lvmi constant.character.symbol.lvmi",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.definition.parameters.lvmi constant.character.symbol.lvmi",
+          "match": ":"
+        },
+        {
+          "name": "punctuation.other.lvmi constant.character.symbol.lvmi",
+          "match": "\\?|#|\\$"
+        }
+      ]
+    }
+  }
+}

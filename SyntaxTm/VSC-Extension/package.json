@@ -1,0 +1,110 @@
+{
+  "name": "C-Hyphen",
+  "displayName": "C-Hyphen",
+  "description": "Syntax highlighting for the C-Hyphen language (.lvmi).",
+  "version": "1.0.8",
+  "publisher": "Cyrus Adibian",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "scripts": {
+    "prepare": "node ./scripts/sync-grammar.js",
+    "postinstall": "node ./scripts/sync-grammar.js"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:c-hyphen",
+    "workspaceContains:**/*.lvmi",
+    "onCommand:cHyphen.runFile",
+    "onCommand:cHyphen.stopRun",
+    "onCommand:cHyphen.restartRun"
+  ],
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "c-hyphen",
+        "aliases": [
+          "C-Hyphen",
+          "lvmi"
+        ],
+        "extensions": [
+        ".lvmi"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "cHyphen.runFile",
+        "title": "C-Hyphen: Run File",
+        "category": "C-Hyphen",
+        "icon": {
+          "light": "./src/run-green.svg",
+          "dark": "./src/run-green.svg"
+        }
+      },
+      {
+        "command": "cHyphen.stopRun",
+        "title": "C-Hyphen: Stop Run",
+        "category": "C-Hyphen",
+        "icon": {
+          "light": "./src/stop-red.svg",
+          "dark": "./src/stop-red.svg"
+        }
+      },
+      {
+        "command": "cHyphen.restartRun",
+        "title": "C-Hyphen: Restart Run",
+        "category": "C-Hyphen",
+        "icon": "$(debug-restart)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "cHyphen.runFile",
+          "when": "resourceLangId == c-hyphen && !cHyphen.running",
+          "group": "navigation@1"
+        },
+        {
+          "command": "cHyphen.stopRun",
+          "when": "resourceLangId == c-hyphen && cHyphen.running",
+          "group": "navigation@2"
+        },
+        {
+          "command": "cHyphen.restartRun",
+          "when": "resourceLangId == c-hyphen && cHyphen.running",
+          "group": "navigation@3"
+        }
+      ]
+    },
+    "grammars": [
+      {
+        "language": "c-hyphen",
+        "scopeName": "source.lvmi",
+        "path": "./lvmi.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "C-Hyphen",
+      "properties": {
+        "cHyphen.serverPath": {
+          "type": "string",
+          "description": "Optional absolute path to the c-hyphen LSP binary (lsp_server). When set, overrides automatic discovery.",
+          "default": ""
+        },
+        "cHyphen.runPath": {
+          "type": "string",
+          "description": "Optional absolute path to the c-hyphen runner binary. When set, overrides automatic discovery.",
+          "default": ""
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

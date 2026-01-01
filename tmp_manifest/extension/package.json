@@ -1,0 +1,42 @@
+{
+  "name": "c-hyphen-syntax",
+  "displayName": "C-Hyphen",
+  "description": "Syntax highlighting for the C-Hyphen language (.lvmi).",
+  "version": "0.0.1",
+  "publisher": "c-hyphen",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:c-hyphen"
+  ],
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "c-hyphen",
+        "aliases": [
+          "C-Hyphen",
+          "lvmi"
+        ],
+        "extensions": [
+          ".lvmi"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "c-hyphen",
+        "scopeName": "source.lvmi",
+        "path": "./lvmi.tmLanguage.json"
+      }
+    ]
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

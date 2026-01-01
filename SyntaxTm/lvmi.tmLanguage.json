@@ -36,6 +36,9 @@
       "include": "#constants"
     },
     {
+      "include": "#identifiers"
+    },
+    {
       "include": "#operators"
     },
     {
@@ -310,6 +313,27 @@
         }
       ]
     },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "meta.function-call.lvmi",
+          "match": "\\b([A-Za-z_]\\w*)\\s*(?=\\()",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.call.lvmi"
+            }
+          }
+        },
+        {
+          "name": "variable.other.property.lvmi",
+          "match": "(?<=\\.)[A-Za-z_]\\w*"
+        },
+        {
+          "name": "variable.other.readwrite.lvmi",
+          "match": "\\b[A-Za-z_]\\w*\\b"
+        }
+      ]
+    },
     "operators": {
       "patterns": [
         {
@@ -321,43 +345,43 @@
     "punctuation": {
       "patterns": [
         {
-          "name": "punctuation.section.block.begin.lvmi",
+          "name": "punctuation.section.block.begin.lvmi constant.character.symbol.lvmi",
           "match": "\\{"
         },
         {
-          "name": "punctuation.section.block.end.lvmi",
+          "name": "punctuation.section.block.end.lvmi constant.character.symbol.lvmi",
           "match": "\\}"
         },
         {
-          "name": "punctuation.section.parens.begin.lvmi",
+          "name": "punctuation.section.parens.begin.lvmi constant.character.symbol.lvmi",
           "match": "\\("
         },
         {
-          "name": "punctuation.section.parens.end.lvmi",
+          "name": "punctuation.section.parens.end.lvmi constant.character.symbol.lvmi",
           "match": "\\)"
         },
         {
-          "name": "punctuation.section.brackets.begin.lvmi",
+          "name": "punctuation.section.brackets.begin.lvmi constant.character.symbol.lvmi",
           "match": "\\["
         },
         {
-          "name": "punctuation.section.brackets.end.lvmi",
+          "name": "punctuation.section.brackets.end.lvmi constant.character.symbol.lvmi",
           "match": "\\]"
         },
         {
-          "name": "punctuation.separator.delimiter.lvmi",
+          "name": "punctuation.separator.delimiter.lvmi constant.character.symbol.lvmi",
           "match": ";|,"
         },
         {
-          "name": "punctuation.accessor.lvmi",
+          "name": "punctuation.accessor.lvmi constant.character.symbol.lvmi",
           "match": "\\."
         },
         {
-          "name": "punctuation.definition.parameters.lvmi",
+          "name": "punctuation.definition.parameters.lvmi constant.character.symbol.lvmi",
           "match": ":"
         },
         {
-          "name": "punctuation.other.lvmi",
+          "name": "punctuation.other.lvmi constant.character.symbol.lvmi",
           "match": "\\?|#|\\$"
         }
       ]
