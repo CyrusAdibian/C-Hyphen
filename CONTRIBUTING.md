@@ -1,67 +1,100 @@
-===============================================================================
-                OFFICIAL CONTRIBUTION AND SUBMISSION PROTOCOL
-===============================================================================
-   PROJECT: PROPRIETARY SOURCE CODE
-   HOLDER:  CYRUS ADIBIAN
-===============================================================================
+# Official Contribution and Submission Protocol
 
-# CONTRIBUTING GUIDELINES
+---
 
-Thank you for your interest in this project. Before proceeding, please be 
-advised that this project is governed by a:
-**STRICT PROPRIETARY SOURCE-CODE VIEWING LICENSE**
+## Contributing Guidelines
 
-By interacting with this repository, submitting an issue, or providing 
-feedback, you acknowledge that you have read and agreed to the terms of 
-the `LICENSE` file.
+Thank you for your interest in this project. Before proceeding, please be advised that this project is governed by a **strict proprietary source code viewing license**.
 
--------------------------------------------------------------------------------
-1. NO DIRECT CODE CONTRIBUTIONS
--------------------------------------------------------------------------------
-Under the current license, NO EXTERNAL CODE CONTRIBUTIONS, PULL REQUESTS, OR 
-PATCHES ARE ACCEPTED. Because the software is "Read-Only" and proprietary:
+By accessing this repository, submitting an issue, or providing feedback, you acknowledge that you have read, understood, and agreed to the terms outlined in the `LICENSE` file.
 
-* DO NOT fork this repository with the intent to modify it.
-* DO NOT submit Pull Requests. Any PRs submitted will be closed immediately 
-  without review to avoid "legal contamination" of the source tree.
+### No Direct Code Contributions
 
--------------------------------------------------------------------------------
-2. BUG REPORTS AND FEEDBACK
--------------------------------------------------------------------------------
-If you identify a bug, security vulnerability, or have a suggestion, you may 
-open an Issue. However, by submitting an Issue or communicating with the 
-maintainer, you agree to the following:
+Under the current license, **no external code contributions, pull requests, or patches are accepted**. This software is read-only and proprietary in nature.
 
-### INTELLECTUAL PROPERTY ASSIGNMENT
-Any feedback, ideas, suggestions, bug fixes, or concepts you provide 
-(collectively, "Feedback") shall become the SOLE AND EXCLUSIVE PROPERTY 
-OF CYRUS ADIBIAN.
+* Do not fork this repository with the intent to modify it.  
+* Pull requests will be closed immediately without review to prevent legal contamination of the source tree.
 
-* You hereby IRREVOCABLY ASSIGN all rights, titles, and interests in and 
-  to the Feedback to the Copyright Holder.
-* You waive any "moral rights" or claims to compensation.
-* The Copyright Holder is free to use, implement, or ignore this Feedback 
-  without any obligation or credit to you.
+### Bug Reports and Feedback
 
--------------------------------------------------------------------------------
-3. CLEAN ROOM PROTOCOL
--------------------------------------------------------------------------------
-If you have viewed this source code, you are legally restricted from using 
-the "know-how" or logic contained herein to build competing software. We 
-advise you to consult the `LICENSE` regarding "Involuntary Assignment" 
-before attempting to replicate any functionality seen here.
+If you discover a bug, security vulnerability, or have a suggestion, you may open an issue. By doing so, you agree to the following terms.
 
--------------------------------------------------------------------------------
-4. CONTACT
--------------------------------------------------------------------------------
-For inquiries regarding commercial licensing or formal partnerships, please 
-contact the Copyright Holder directly.
+#### Intellectual Property Assignment
 
--------------------------------------------------------------------------------
-WARNING: UNAUTHORIZED MODIFICATION OR REDISTRIBUTION OF THIS SOFTWARE IS A 
-VIOLATION OF INTERNATIONAL COPYRIGHT LAW.
--------------------------------------------------------------------------------
+Any feedback, ideas, suggestions, bug reports, or concepts you provide become the **sole and exclusive property of Cyrus Adibian**.
 
-===============================================================================
-END OF CONTRIBUTING GUIDELINES
-===============================================================================
+* You irrevocably assign all rights, titles, and interests in such feedback to the copyright holder.  
+* You waive any moral rights and any claim to compensation or attribution.  
+* The copyright holder may use, implement, or disregard the feedback without obligation.
+
+### Clean Room Protocol
+
+If you have viewed this source code, you are legally restricted from using its logic, structure, or implementation details to create competing software. Consult the `LICENSE` file carefully before attempting to reproduce any functionality.
+
+### Contact
+
+For inquiries related to commercial licensing or formal partnerships, contact the copyright holder directly.
+
+**Warning:** Unauthorized modification, redistribution, or use of this software is a violation of international copyright law.
+
+---
+
+## Contributor Covenant Code of Conduct
+
+### Our Pledge
+
+We as members, contributors, and leaders pledge to make participation in our community a harassment-free experience for everyone, regardless of age, body size, visible or invisible disability, ethnicity, sex characteristics, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, religion, or sexual identity and orientation.
+
+We commit to fostering an open, welcoming, inclusive, and healthy community.
+
+### Our Standards
+
+Positive behavior includes:
+
+* Demonstrating empathy and kindness toward others  
+* Respecting differing opinions, viewpoints, and experiences  
+* Giving and gracefully accepting constructive feedback  
+* Taking responsibility for mistakes and learning from them  
+* Prioritizing the well-being of the community
+
+Unacceptable behavior includes:
+
+* Harassment or threatening behavior  
+* Sexualized language, imagery, or attention of any kind  
+* Trolling, insulting, or personal/political attacks  
+* Publishing others’ private information without consent  
+* Conduct inappropriate in a professional setting
+
+### Enforcement Responsibilities
+
+Community leaders are responsible for enforcing these standards and may take corrective action when behavior is deemed inappropriate, offensive, or harmful. Contributions not aligned with this code may be removed or rejected.
+
+### Scope
+
+This Code of Conduct applies within all community spaces and when individuals represent the community in public or official contexts.
+
+### Enforcement
+
+Reports of unacceptable behavior will be reviewed promptly and fairly. The privacy and security of reporters will be respected.
+
+### Enforcement Guidelines
+
+**Correction**  
+Used for minor or unintentional violations. A private written warning may be issued.
+
+**Warning**  
+Issued for repeated or more serious violations. Continued behavior may lead to restrictions.
+
+**Temporary Ban**  
+Applied in cases of serious or sustained misconduct.
+
+**Permanent Ban**  
+Used when there is a clear pattern of severe or abusive behavior.
+
+### Attribution
+
+This Code of Conduct is adapted from the [Contributor Covenant version 2.0](https://www.contributor-covenant.org/version/2/0/code_of_conduct.html).  
+Community Impact Guidelines are inspired by [Mozilla's enforcement ladder](https://github.com/mozilla/diversity).  
+For FAQs and translations, see [Contributor Covenant FAQ](https://www.contributor-covenant.org/faq).
+
+---
