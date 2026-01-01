@@ -1,2 +1,0 @@
-static func main(){ println("hello"); }
-main();
