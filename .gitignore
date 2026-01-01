@@ -15,6 +15,7 @@ tests/**/obj/
 .vscode/
 .idea/
 *.iml
+linguist/
 
 # Rider
 .idea/
