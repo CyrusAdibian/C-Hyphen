@@ -1,7 +1,15 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Dynamic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.NetworkInformation;
+using System.Reflection;
+using System.Text;
+using System.Threading;
 
 namespace C_Hyphen
 {
@@ -24,15 +32,50 @@ namespace C_Hyphen
             private readonly Stack<ClassInfo?> _classStack = new();
             private static readonly MathMarker _mathMarker = new();
             private static readonly StdNamespace _stdMarker = new();
+            private static readonly NetNamespace _netMarker = new();
+            private static readonly ClrNamespace _clrMarker = new("");
             private bool _stdEnabled = false;
+            private bool _netEnabled = false;
+            private bool _clrEnabled = false;
+            private readonly List<Assembly> _clrAssemblies = new();
+            private readonly Dictionary<string, Type> _clrTypeCache = new(StringComparer.Ordinal);
             private static readonly List<string> _stdMathAliases = new() { "sin","cos","tan","sqrt","abs","floor","ceil","round","exp","log","pow","min","max" };
+            private static readonly HttpClient _httpClient = CreateHttpClient();
 
             private sealed class MathMarker { }
             private sealed class StdNamespace { }
+            private sealed class NetNamespace { }
+            private sealed class ClrNamespace
+            {
+                public string Path { get; }
+                public ClrNamespace(string path) { Path = path; }
+                public override string ToString() => string.IsNullOrEmpty(Path) ? "cs" : $"cs.{Path}";
+            }
+            private sealed class ClrTypeHandle
+            {
+                public Type Type { get; }
+                public ClrTypeHandle(Type type) { Type = type; }
+                public override string ToString() => Type.FullName ?? Type.Name;
+            }
+            private sealed class ClrInstanceHandle
+            {
+                public object Instance { get; }
+                public ClrInstanceHandle(object instance) { Instance = instance; }
+                public override string ToString() => Instance?.ToString() ?? "null";
+            }
 
             public Interpreter(string? source = null)
             {
                 _sourceLines = string.IsNullOrEmpty(source) ? null : source.Replace("\r", "").Split('\n');
+            }
+
+            private static HttpClient CreateHttpClient()
+            {
+                var client = new HttpClient();
+                client.Timeout = TimeSpan.FromSeconds(10);
+                try { client.DefaultRequestHeaders.UserAgent.ParseAdd("C-Hyphen-Net/0.1"); }
+                catch { }
+                return client;
             }
 
             public void Run(ProgramNode prog)
@@ -313,6 +356,18 @@ namespace C_Hyphen
                             throw new RuntimeException("Namespace 'std' requires 'using std;'", id.Line, id.Column);
                         return _stdMarker;
                     }
+                    if (string.Equals(id.Name, "net", StringComparison.OrdinalIgnoreCase) || string.Equals(id.Name, "network", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!_netEnabled)
+                            throw new RuntimeException("Namespace 'net' requires 'using net;'", id.Line, id.Column);
+                        return _netMarker;
+                    }
+                    if (string.Equals(id.Name, "cs", StringComparison.OrdinalIgnoreCase) || string.Equals(id.Name, "clr", StringComparison.OrdinalIgnoreCase) || string.Equals(id.Name, "dotnet", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!_clrEnabled)
+                            throw new RuntimeException("Namespace 'cs' requires 'using cs;'", id.Line, id.Column);
+                        return _clrMarker;
+                    }
                     var suggestion = SuggestName(id.Name, _vars.Keys.Concat(_classes.Keys));
                     var msg = $"Undefined variable '{id.Name}'";
                     if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
@@ -451,6 +506,22 @@ namespace C_Hyphen
                     {
                         return EvalStd(call);
                     }
+                    if (targetVal is NetNamespace)
+                    {
+                        return EvalNet(call);
+                    }
+                    if (targetVal is ClrNamespace clrNs)
+                    {
+                        return EvalClr(call, clrNs);
+                    }
+                    if (targetVal is ClrTypeHandle clrType)
+                    {
+                        return InvokeClrMethod(clrType.Type, null, call.Callee, EvalArgs(call.Args), call.Line, call.Column);
+                    }
+                    if (targetVal is ClrInstanceHandle clrInst)
+                    {
+                        return InvokeClrMethod(clrInst.Instance.GetType(), clrInst.Instance, call.Callee, EvalArgs(call.Args), call.Line, call.Column);
+                    }
                     throw new RuntimeException($"Cannot call '{call.Callee}' on target", call.Line, call.Column);
                 }
 
@@ -586,6 +657,16 @@ namespace C_Hyphen
                     _stdEnabled = true;
                     return;
                 }
+                if (string.Equals(rawPath, "net", StringComparison.OrdinalIgnoreCase) || string.Equals(rawPath, "network", StringComparison.OrdinalIgnoreCase))
+                {
+                    _netEnabled = true;
+                    return;
+                }
+                if (string.Equals(rawPath, "cs", StringComparison.OrdinalIgnoreCase) || string.Equals(rawPath, "clr", StringComparison.OrdinalIgnoreCase) || string.Equals(rawPath, "dotnet", StringComparison.OrdinalIgnoreCase))
+                {
+                    _clrEnabled = true;
+                    return;
+                }
 
                 var fullPath = ResolvePath(rawPath);
                 if (fullPath == null || !File.Exists(fullPath))
@@ -684,8 +765,26 @@ namespace C_Hyphen
                     if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
                     throw new RuntimeException(msg, ma.Line, ma.Column);
                 }
+                if (target is ClrNamespace clrNs)
+                {
+                    var nextPath = string.IsNullOrEmpty(clrNs.Path) ? ma.Member : $"{clrNs.Path}.{ma.Member}";
+                    var resolved = ResolveClrType(nextPath);
+                    if (resolved != null) return new ClrTypeHandle(resolved);
+                    return new ClrNamespace(nextPath);
+                }
+                if (target is ClrTypeHandle clrType)
+                {
+                    var nested = clrType.Type.GetNestedType(ma.Member, BindingFlags.Public);
+                    if (nested != null) return new ClrTypeHandle(nested);
+                    return GetClrMemberValue(clrType.Type, null, ma.Member, ma.Line, ma.Column);
+                }
+                if (target is ClrInstanceHandle clrInst)
+                {
+                    return GetClrMemberValue(clrInst.Instance.GetType(), clrInst.Instance, ma.Member, ma.Line, ma.Column);
+                }
                 if (target is MathMarker) return _mathMarker;
                 if (target is StdNamespace) return _stdMarker;
+                if (target is NetNamespace) return _netMarker;
                 throw new RuntimeException($"Cannot access member '{ma.Member}'", ma.Line, ma.Column);
             }
 
@@ -729,6 +828,16 @@ namespace C_Hyphen
                     if (!ci.IsStatic(ma.Member))
                         throw new RuntimeException($"Member '{ma.Member}' is not static", ma.Line, ma.Column);
                     ci.SetStatic(ma.Member, value);
+                    return value;
+                }
+                if (target is ClrTypeHandle clrType)
+                {
+                    SetClrMemberValue(clrType.Type, null, ma.Member, value, ma.Line, ma.Column);
+                    return value;
+                }
+                if (target is ClrInstanceHandle clrInst)
+                {
+                    SetClrMemberValue(clrInst.Instance.GetType(), clrInst.Instance, ma.Member, value, ma.Line, ma.Column);
                     return value;
                 }
                 throw new RuntimeException($"Cannot assign member '{ma.Member}'", ma.Line, ma.Column);
@@ -885,6 +994,1173 @@ namespace C_Hyphen
                     return EvalMath(new CallExpr(call.Callee, call.Args, null) { Line = call.Line, Column = call.Column });
                 }
                 throw new RuntimeException($"Unsupported std member '{call.Callee}'", call.Line, call.Column);
+            }
+
+            private object? EvalNet(CallExpr call)
+            {
+                var name = call.Callee.ToLowerInvariant();
+
+                if ((name == "get" || name == "httpget") && call.Args.Count >= 1)
+                {
+                    var url = EvalExpr(call.Args[0])?.ToString() ?? "";
+                    var timeout = call.Args.Count >= 2 ? (int)ToLong(EvalExpr(call.Args[1])) : 10000;
+                    return SendHttpText(HttpMethod.Get, url, null, null, timeout, call.Line, call.Column);
+                }
+                if ((name == "getbytes" || name == "httpgetbytes") && call.Args.Count >= 1)
+                {
+                    var url = EvalExpr(call.Args[0])?.ToString() ?? "";
+                    var timeout = call.Args.Count >= 2 ? (int)ToLong(EvalExpr(call.Args[1])) : 10000;
+                    var data = SendHttpBytes(HttpMethod.Get, url, null, null, timeout, call.Line, call.Column, out _);
+                    return BytesToArray(data);
+                }
+                if ((name == "post" || name == "httppost") && call.Args.Count >= 2)
+                {
+                    var url = EvalExpr(call.Args[0])?.ToString() ?? "";
+                    var body = EvalExpr(call.Args[1])?.ToString() ?? "";
+                    var contentType = call.Args.Count >= 3 ? EvalExpr(call.Args[2])?.ToString() : "text/plain";
+                    var timeout = call.Args.Count >= 4 ? (int)ToLong(EvalExpr(call.Args[3])) : 10000;
+                    return SendHttpText(HttpMethod.Post, url, body, contentType, timeout, call.Line, call.Column);
+                }
+                if (name == "download" && call.Args.Count >= 2)
+                {
+                    var url = EvalExpr(call.Args[0])?.ToString() ?? "";
+                    var path = EvalExpr(call.Args[1])?.ToString() ?? "";
+                    var timeout = call.Args.Count >= 3 ? (int)ToLong(EvalExpr(call.Args[2])) : 10000;
+                    var bytes = SendHttpBytes(HttpMethod.Get, url, null, null, timeout, call.Line, call.Column, out _);
+                    if (string.IsNullOrWhiteSpace(path))
+                        throw new RuntimeException("net.download requires an output path", call.Line, call.Column);
+                    var fullPath = Path.GetFullPath(path);
+                    var dir = Path.GetDirectoryName(fullPath);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllBytes(fullPath, bytes);
+                    return fullPath;
+                }
+                if (name == "resolve" || name == "dns")
+                {
+                    if (call.Args.Count < 1)
+                        throw new RuntimeException("net.resolve requires a host name", call.Line, call.Column);
+                    var host = EvalExpr(call.Args[0])?.ToString() ?? "";
+                    if (string.IsNullOrWhiteSpace(host))
+                        throw new RuntimeException("net.resolve requires a host name", call.Line, call.Column);
+                    try
+                    {
+                        var addrs = Dns.GetHostAddresses(host);
+                        var arr = new object?[addrs.Length];
+                        for (int i = 0; i < addrs.Length; i++) arr[i] = addrs[i].ToString();
+                        return arr;
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new RuntimeException($"net.resolve failed: {ex.Message}", call.Line, call.Column);
+                    }
+                }
+                if (name == "ping")
+                {
+                    if (call.Args.Count < 1)
+                        throw new RuntimeException("net.ping requires a host name", call.Line, call.Column);
+                    var host = EvalExpr(call.Args[0])?.ToString() ?? "";
+                    var timeout = call.Args.Count >= 2 ? (int)ToLong(EvalExpr(call.Args[1])) : 4000;
+                    if (string.IsNullOrWhiteSpace(host))
+                        throw new RuntimeException("net.ping requires a host name", call.Line, call.Column);
+                    try
+                    {
+                        using var ping = new Ping();
+                        var reply = ping.Send(host, NormalizeTimeoutMs(timeout, 4000));
+                        if (reply != null && reply.Status == IPStatus.Success) return (long)reply.RoundtripTime;
+                        return -1L;
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new RuntimeException($"net.ping failed: {ex.Message}", call.Line, call.Column);
+                    }
+                }
+
+                throw new RuntimeException($"Unsupported net member '{call.Callee}'", call.Line, call.Column);
+            }
+
+            private object? EvalClr(CallExpr call, ClrNamespace clrNs)
+            {
+                var name = call.Callee.ToLowerInvariant();
+                if (string.IsNullOrEmpty(clrNs.Path))
+                {
+                    switch (name)
+                    {
+                        case "load":
+                        case "loadfrom":
+                        case "addref":
+                        case "ref":
+                            if (call.Args.Count < 1)
+                                throw new RuntimeException("cs.load requires an assembly path or name", call.Line, call.Column);
+                            var rawAsm = EvalExpr(call.Args[0])?.ToString() ?? "";
+                            var asm = LoadClrAssembly(rawAsm, call.Line, call.Column);
+                            return asm.FullName ?? asm.GetName().Name ?? rawAsm;
+                        case "type":
+                            if (call.Args.Count < 1)
+                                throw new RuntimeException("cs.type requires a type name", call.Line, call.Column);
+                            var baseTypeValue = EvalExpr(call.Args[0]);
+                            if (call.Args.Count == 1)
+                            {
+                                var directType = TryResolveClrTypeFromValue(baseTypeValue);
+                                if (directType == null)
+                                    throw new RuntimeException($"cs.type: type not found '{baseTypeValue}'", call.Line, call.Column);
+                                return new ClrTypeHandle(directType);
+                            }
+                            else
+                            {
+                                var typeArgs = ResolveClrTypeArgsFromCall(call.Args, 1, call.Line, call.Column);
+                                var baseType = ResolveClrGenericDefinition(baseTypeValue, typeArgs.Count, call.Line, call.Column);
+                                var closed = baseType.MakeGenericType(typeArgs.ToArray());
+                                return new ClrTypeHandle(closed);
+                            }
+                        case "new":
+                            if (call.Args.Count < 1)
+                                throw new RuntimeException("cs.new requires a type or type name", call.Line, call.Column);
+                            var newTypeArg = EvalExpr(call.Args[0]);
+                            var newType = ResolveClrTypeFromValue(newTypeArg, call.Line, call.Column, allowInstance: false);
+                            var ctorArgs = EvalArgs(call.Args, 1);
+                            return CreateClrInstance(newType, ctorArgs, call.Line, call.Column);
+                        case "call":
+                            if (call.Args.Count < 2)
+                                throw new RuntimeException("cs.call requires a target and method name", call.Line, call.Column);
+                            var callTarget = EvalExpr(call.Args[0]);
+                            var methodName = EvalExpr(call.Args[1])?.ToString() ?? "";
+                            var callArgs = EvalArgs(call.Args, 2);
+                            return InvokeClrTarget(callTarget, methodName, callArgs, call.Line, call.Column);
+                        case "callg":
+                            if (call.Args.Count < 3)
+                                throw new RuntimeException("cs.callg requires a target, method name, and type arguments", call.Line, call.Column);
+                            var callTargetG = EvalExpr(call.Args[0]);
+                            var methodNameG = EvalExpr(call.Args[1])?.ToString() ?? "";
+                            var typeArgsG = ResolveClrTypeArgsFromValue(EvalExpr(call.Args[2]), call.Line, call.Column);
+                            var callArgsG = EvalArgs(call.Args, 3);
+                            return InvokeClrGenericTarget(callTargetG, methodNameG, typeArgsG, callArgsG, call.Line, call.Column);
+                        case "get":
+                            if (call.Args.Count < 2)
+                                throw new RuntimeException("cs.get requires a target and member name", call.Line, call.Column);
+                            var getTarget = EvalExpr(call.Args[0]);
+                            var memberName = EvalExpr(call.Args[1])?.ToString() ?? "";
+                            return GetClrMember(getTarget, memberName, call.Line, call.Column);
+                        case "set":
+                            if (call.Args.Count < 3)
+                                throw new RuntimeException("cs.set requires a target, member name, and value", call.Line, call.Column);
+                            var setTarget = EvalExpr(call.Args[0]);
+                            var setMember = EvalExpr(call.Args[1])?.ToString() ?? "";
+                            var setValue = EvalExpr(call.Args[2]);
+                            SetClrMember(setTarget, setMember, setValue, call.Line, call.Column);
+                            return setValue;
+                        case "typeof":
+                            if (call.Args.Count < 1)
+                                throw new RuntimeException("cs.typeof requires a value or type name", call.Line, call.Column);
+                            var typeOfArg = EvalExpr(call.Args[0]);
+                            var typeOfResolved = ResolveClrTypeFromValue(typeOfArg, call.Line, call.Column, allowInstance: true);
+                            return new ClrTypeHandle(typeOfResolved);
+                        case "assemblies":
+                        case "list":
+                            return ListClrAssemblies();
+                    }
+                }
+
+                var targetType = ResolveClrType(clrNs.Path);
+                if (targetType != null)
+                {
+                    var args = EvalArgs(call.Args);
+                    return InvokeClrMethod(targetType, null, call.Callee, args, call.Line, call.Column);
+                }
+
+                var ctorTypeName = $"{clrNs.Path}.{call.Callee}";
+                var ctorType = ResolveClrType(ctorTypeName);
+                if (ctorType != null)
+                {
+                    var args = EvalArgs(call.Args);
+                    return CreateClrInstance(ctorType, args, call.Line, call.Column);
+                }
+
+                throw new RuntimeException($"CLR type not found '{clrNs.Path}'", call.Line, call.Column);
+            }
+
+            private List<object?> EvalArgs(List<Expr> args, int startIndex = 0)
+            {
+                var list = new List<object?>();
+                for (int i = startIndex; i < args.Count; i++) list.Add(EvalExpr(args[i]));
+                return list;
+            }
+
+            private List<Type> ResolveClrTypeArgsFromCall(List<Expr> args, int startIndex, int line, int column)
+            {
+                if (args.Count <= startIndex) return new List<Type>();
+                if (args.Count - startIndex == 1)
+                {
+                    return ResolveClrTypeArgsFromValue(EvalExpr(args[startIndex]), line, column);
+                }
+                var list = new List<Type>();
+                for (int i = startIndex; i < args.Count; i++)
+                {
+                    list.Add(ResolveClrTypeFromValue(EvalExpr(args[i]), line, column, allowInstance: false));
+                }
+                return list;
+            }
+
+            private List<Type> ResolveClrTypeArgsFromValue(object? value, int line, int column)
+            {
+                var list = new List<Type>();
+                switch (value)
+                {
+                    case object?[] arr:
+                        foreach (var item in arr)
+                        {
+                            list.Add(ResolveClrTypeFromValue(item, line, column, allowInstance: false));
+                        }
+                        break;
+                    case List<object?> l:
+                        foreach (var item in l)
+                        {
+                            list.Add(ResolveClrTypeFromValue(item, line, column, allowInstance: false));
+                        }
+                        break;
+                    default:
+                        list.Add(ResolveClrTypeFromValue(value, line, column, allowInstance: false));
+                        break;
+                }
+                return list;
+            }
+
+            private Type ResolveClrGenericDefinition(object? value, int genericArgCount, int line, int column)
+            {
+                var baseType = TryResolveClrTypeFromValue(value, genericArgCount);
+                if (baseType == null)
+                    throw new RuntimeException($"cs.type: type not found '{value}'", line, column);
+
+                if (baseType.IsGenericType && !baseType.IsGenericTypeDefinition)
+                    baseType = baseType.GetGenericTypeDefinition();
+
+                if (!baseType.IsGenericTypeDefinition)
+                    throw new RuntimeException($"cs.type: '{baseType.FullName ?? baseType.Name}' is not a generic type definition", line, column);
+
+                if (baseType.GetGenericArguments().Length != genericArgCount)
+                    throw new RuntimeException($"cs.type: expected {baseType.GetGenericArguments().Length} type args for '{baseType.FullName ?? baseType.Name}'", line, column);
+
+                return baseType;
+            }
+
+            private Assembly LoadClrAssembly(string raw, int line, int column)
+            {
+                if (string.IsNullOrWhiteSpace(raw))
+                    throw new RuntimeException("cs.load requires an assembly path or name", line, column);
+
+                Assembly asm;
+                var resolved = ResolvePath(raw);
+                if (!string.IsNullOrEmpty(resolved) && File.Exists(resolved))
+                {
+                    asm = Assembly.LoadFrom(resolved);
+                }
+                else
+                {
+                    asm = Assembly.Load(raw);
+                }
+
+                if (_clrAssemblies.All(a => !string.Equals(a.FullName, asm.FullName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _clrAssemblies.Add(asm);
+                    _clrTypeCache.Clear();
+                }
+                return asm;
+            }
+
+            private object?[] ListClrAssemblies()
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var list = new List<object?>();
+                foreach (var asm in GetClrAssemblies())
+                {
+                    var name = asm.FullName ?? asm.GetName().Name ?? "";
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    if (seen.Add(name)) list.Add(name);
+                }
+                return list.ToArray();
+            }
+
+            private IEnumerable<Assembly> GetClrAssemblies()
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    var name = asm.FullName ?? asm.GetName().Name ?? "";
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    if (seen.Add(name)) yield return asm;
+                }
+                foreach (var asm in _clrAssemblies)
+                {
+                    var name = asm.FullName ?? asm.GetName().Name ?? "";
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    if (seen.Add(name)) yield return asm;
+                }
+            }
+
+            private Type? ResolveClrType(string name)
+            {
+                if (string.IsNullOrWhiteSpace(name)) return null;
+                if (_clrTypeCache.TryGetValue(name, out var cached)) return cached;
+
+                var t = Type.GetType(name, false, false) ?? Type.GetType(name, false, true);
+                if (t == null)
+                {
+                    foreach (var asm in GetClrAssemblies())
+                    {
+                        try
+                        {
+                            t = asm.GetType(name, false, false) ?? asm.GetType(name, false, true);
+                        }
+                        catch
+                        {
+                            t = null;
+                        }
+                        if (t != null) break;
+                    }
+                }
+                if (t != null) _clrTypeCache[name] = t;
+                return t;
+            }
+
+            private static string AppendGenericArity(string name, int count)
+            {
+                if (string.IsNullOrWhiteSpace(name) || count <= 0) return name;
+                return name.Contains("`", StringComparison.Ordinal) ? name : $"{name}`{count}";
+            }
+
+            private Type? TryResolveClrTypeFromValue(object? value, int genericArgCount = 0)
+            {
+                if (value is ClrTypeHandle clrType) return clrType.Type;
+                if (value is Type t) return t;
+
+                string? name = value switch
+                {
+                    ClrNamespace clrNs => clrNs.Path,
+                    string s => s,
+                    _ => null
+                };
+
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    var resolved = ResolveClrType(name);
+                    if (resolved == null && genericArgCount > 0)
+                        resolved = ResolveClrType(AppendGenericArity(name, genericArgCount));
+                    return resolved;
+                }
+                return null;
+            }
+
+            private Type ResolveClrTypeFromValue(object? value, int line, int column, bool allowInstance)
+            {
+                var resolved = TryResolveClrTypeFromValue(value);
+                if (resolved != null) return resolved;
+                if (allowInstance && value is ClrInstanceHandle clrInst) return clrInst.Instance.GetType();
+                if (allowInstance && value != null) return value.GetType();
+                throw new RuntimeException("cs.typeof/cs.new: cannot resolve CLR type", line, column);
+            }
+
+            private object? InvokeClrTarget(object? target, string methodName, List<object?> args, int line, int column)
+            {
+                if (string.IsNullOrWhiteSpace(methodName))
+                    throw new RuntimeException("cs.call: method name is required", line, column);
+
+                object? instance = null;
+                Type? targetType = null;
+
+                switch (target)
+                {
+                    case ClrInstanceHandle clrInst:
+                        instance = clrInst.Instance;
+                        targetType = clrInst.Instance.GetType();
+                        break;
+                    case ClrTypeHandle clrType:
+                        targetType = clrType.Type;
+                        break;
+                    case ClrNamespace clrNs:
+                        targetType = ResolveClrType(clrNs.Path);
+                        break;
+                    case Type t:
+                        targetType = t;
+                        break;
+                    case string s:
+                        targetType = ResolveClrType(s);
+                        if (targetType == null) instance = s;
+                        break;
+                    default:
+                        instance = target;
+                        targetType = target?.GetType();
+                        break;
+                }
+
+                if (targetType == null)
+                    throw new RuntimeException("cs.call: target type could not be resolved", line, column);
+
+                return InvokeClrMethod(targetType, instance, methodName, args, line, column);
+            }
+
+            private object? InvokeClrGenericTarget(object? target, string methodName, List<Type> genericArgs, List<object?> args, int line, int column)
+            {
+                if (string.IsNullOrWhiteSpace(methodName))
+                    throw new RuntimeException("cs.callg: method name is required", line, column);
+                if (genericArgs.Count == 0)
+                    throw new RuntimeException("cs.callg: type arguments are required", line, column);
+
+                object? instance = null;
+                Type? targetType = null;
+
+                switch (target)
+                {
+                    case ClrInstanceHandle clrInst:
+                        instance = clrInst.Instance;
+                        targetType = clrInst.Instance.GetType();
+                        break;
+                    case ClrTypeHandle clrType:
+                        targetType = clrType.Type;
+                        break;
+                    case ClrNamespace clrNs:
+                        targetType = ResolveClrType(clrNs.Path);
+                        break;
+                    case Type t:
+                        targetType = t;
+                        break;
+                    case string s:
+                        targetType = ResolveClrType(s);
+                        if (targetType == null) instance = s;
+                        break;
+                    default:
+                        instance = target;
+                        targetType = target?.GetType();
+                        break;
+                }
+
+                if (targetType == null)
+                    throw new RuntimeException("cs.callg: target type could not be resolved", line, column);
+
+                return InvokeClrGenericMethod(targetType, instance, methodName, genericArgs, args, line, column);
+            }
+
+            private object? GetClrMember(object? target, string memberName, int line, int column)
+            {
+                if (string.IsNullOrWhiteSpace(memberName))
+                    throw new RuntimeException("cs.get: member name is required", line, column);
+
+                if (target is ClrInstanceHandle clrInst)
+                    return GetClrMemberValue(clrInst.Instance.GetType(), clrInst.Instance, memberName, line, column);
+                if (target is ClrTypeHandle clrType)
+                    return GetClrMemberValue(clrType.Type, null, memberName, line, column);
+                if (target is ClrNamespace clrNs)
+                {
+                    var t = ResolveClrType(clrNs.Path);
+                    if (t != null) return GetClrMemberValue(t, null, memberName, line, column);
+                }
+                if (target is Type tType)
+                    return GetClrMemberValue(tType, null, memberName, line, column);
+                if (target is string s)
+                {
+                    var t = ResolveClrType(s);
+                    if (t != null) return GetClrMemberValue(t, null, memberName, line, column);
+                }
+                if (target != null)
+                    return GetClrMemberValue(target.GetType(), target, memberName, line, column);
+                throw new RuntimeException("cs.get: target is null", line, column);
+            }
+
+            private void SetClrMember(object? target, string memberName, object? value, int line, int column)
+            {
+                if (string.IsNullOrWhiteSpace(memberName))
+                    throw new RuntimeException("cs.set: member name is required", line, column);
+
+                if (target is ClrInstanceHandle clrInst)
+                {
+                    SetClrMemberValue(clrInst.Instance.GetType(), clrInst.Instance, memberName, value, line, column);
+                    return;
+                }
+                if (target is ClrTypeHandle clrType)
+                {
+                    SetClrMemberValue(clrType.Type, null, memberName, value, line, column);
+                    return;
+                }
+                if (target is ClrNamespace clrNs)
+                {
+                    var t = ResolveClrType(clrNs.Path);
+                    if (t != null)
+                    {
+                        SetClrMemberValue(t, null, memberName, value, line, column);
+                        return;
+                    }
+                }
+                if (target is Type tType)
+                {
+                    SetClrMemberValue(tType, null, memberName, value, line, column);
+                    return;
+                }
+                if (target is string s)
+                {
+                    var t = ResolveClrType(s);
+                    if (t != null)
+                    {
+                        SetClrMemberValue(t, null, memberName, value, line, column);
+                        return;
+                    }
+                }
+                if (target != null)
+                {
+                    SetClrMemberValue(target.GetType(), target, memberName, value, line, column);
+                    return;
+                }
+                throw new RuntimeException("cs.set: target is null", line, column);
+            }
+
+            private object? GetClrMemberValue(Type type, object? instance, string memberName, int line, int column)
+            {
+                var flags = BindingFlags.Public | (instance == null ? BindingFlags.Static : BindingFlags.Instance);
+                var prop = type.GetProperty(memberName, flags);
+                if (prop != null)
+                {
+                    try { return WrapClrValue(prop.GetValue(instance)); }
+                    catch (Exception ex) { throw new RuntimeException($"cs.get failed: {ex.Message}", line, column); }
+                }
+                var field = type.GetField(memberName, flags);
+                if (field != null)
+                {
+                    try { return WrapClrValue(field.GetValue(instance)); }
+                    catch (Exception ex) { throw new RuntimeException($"cs.get failed: {ex.Message}", line, column); }
+                }
+                var suggestion = SuggestName(memberName, type.GetMembers(flags).Select(m => m.Name));
+                var msg = $"cs.get: member '{memberName}' not found on '{type.FullName ?? type.Name}'";
+                if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                throw new RuntimeException(msg, line, column);
+            }
+
+            private void SetClrMemberValue(Type type, object? instance, string memberName, object? value, int line, int column)
+            {
+                var flags = BindingFlags.Public | (instance == null ? BindingFlags.Static : BindingFlags.Instance);
+                var prop = type.GetProperty(memberName, flags);
+                if (prop != null)
+                {
+                    if (!prop.CanWrite)
+                        throw new RuntimeException($"cs.set: property '{memberName}' is read-only", line, column);
+                    if (!TryConvertArg(value, prop.PropertyType, out var converted, out _))
+                        throw new RuntimeException($"cs.set: cannot convert value to '{prop.PropertyType.Name}'", line, column);
+                    try { prop.SetValue(instance, converted); }
+                    catch (Exception ex) { throw new RuntimeException($"cs.set failed: {ex.Message}", line, column); }
+                    return;
+                }
+                var field = type.GetField(memberName, flags);
+                if (field != null)
+                {
+                    if (field.IsInitOnly)
+                        throw new RuntimeException($"cs.set: field '{memberName}' is read-only", line, column);
+                    if (!TryConvertArg(value, field.FieldType, out var converted, out _))
+                        throw new RuntimeException($"cs.set: cannot convert value to '{field.FieldType.Name}'", line, column);
+                    try { field.SetValue(instance, converted); }
+                    catch (Exception ex) { throw new RuntimeException($"cs.set failed: {ex.Message}", line, column); }
+                    return;
+                }
+                var suggestion = SuggestName(memberName, type.GetMembers(flags).Select(m => m.Name));
+                var msg = $"cs.set: member '{memberName}' not found on '{type.FullName ?? type.Name}'";
+                if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                throw new RuntimeException(msg, line, column);
+            }
+
+            private object? InvokeClrMethod(Type type, object? instance, string methodName, List<object?> args, int line, int column)
+            {
+                var flags = BindingFlags.Public | (instance == null ? BindingFlags.Static : BindingFlags.Instance);
+                var methods = type.GetMethods(flags).Where(m => string.Equals(m.Name, methodName, StringComparison.Ordinal)).ToArray();
+                if (methods.Length == 0)
+                {
+                    methods = type.GetMethods(flags).Where(m => string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase)).ToArray();
+                }
+                if (methods.Length == 0)
+                {
+                    var suggestion = SuggestName(methodName, type.GetMethods(flags).Select(m => m.Name));
+                    var msg = $"CLR method '{methodName}' not found on '{type.FullName ?? type.Name}'";
+                    if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                    throw new RuntimeException(msg, line, column);
+                }
+
+                MethodInfo? best = null;
+                object?[]? bestArgs = null;
+                int bestScore = int.MaxValue;
+                foreach (var method in methods)
+                {
+                    if (!TryBuildArguments(method.GetParameters(), args, out var convertedArgs, out var score))
+                        continue;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = method;
+                        bestArgs = convertedArgs;
+                    }
+                }
+                if (best == null || bestArgs == null)
+                    throw new RuntimeException($"CLR method '{methodName}' argument mismatch", line, column);
+
+                try
+                {
+                    var result = best.Invoke(instance, bestArgs);
+                    return WrapClrValue(result);
+                }
+                catch (TargetInvocationException tie) when (tie.InnerException != null)
+                {
+                    throw new RuntimeException($"CLR call failed: {tie.InnerException.Message}", line, column);
+                }
+                catch (Exception ex)
+                {
+                    throw new RuntimeException($"CLR call failed: {ex.Message}", line, column);
+                }
+            }
+
+            private object? InvokeClrGenericMethod(Type type, object? instance, string methodName, List<Type> genericArgs, List<object?> args, int line, int column)
+            {
+                var flags = BindingFlags.Public | (instance == null ? BindingFlags.Static : BindingFlags.Instance);
+                var methods = type.GetMethods(flags)
+                    .Where(m => string.Equals(m.Name, methodName, StringComparison.Ordinal) || string.Equals(m.Name, methodName, StringComparison.OrdinalIgnoreCase))
+                    .Where(m => m.IsGenericMethodDefinition && m.GetGenericArguments().Length == genericArgs.Count)
+                    .ToArray();
+
+                if (methods.Length == 0)
+                {
+                    var suggestion = SuggestName(methodName, type.GetMethods(flags).Select(m => m.Name));
+                    var msg = $"CLR generic method '{methodName}' not found on '{type.FullName ?? type.Name}'";
+                    if (!string.IsNullOrEmpty(suggestion)) msg += $". Did you mean '{suggestion}'?";
+                    throw new RuntimeException(msg, line, column);
+                }
+
+                MethodInfo? best = null;
+                object?[]? bestArgs = null;
+                int bestScore = int.MaxValue;
+
+                foreach (var method in methods)
+                {
+                    MethodInfo closed;
+                    try
+                    {
+                        closed = method.MakeGenericMethod(genericArgs.ToArray());
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if (!TryBuildArguments(closed.GetParameters(), args, out var convertedArgs, out var score))
+                        continue;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = closed;
+                        bestArgs = convertedArgs;
+                    }
+                }
+
+                if (best == null || bestArgs == null)
+                    throw new RuntimeException($"CLR generic method '{methodName}' argument mismatch", line, column);
+
+                try
+                {
+                    var result = best.Invoke(instance, bestArgs);
+                    return WrapClrValue(result);
+                }
+                catch (TargetInvocationException tie) when (tie.InnerException != null)
+                {
+                    throw new RuntimeException($"CLR call failed: {tie.InnerException.Message}", line, column);
+                }
+                catch (Exception ex)
+                {
+                    throw new RuntimeException($"CLR call failed: {ex.Message}", line, column);
+                }
+            }
+
+            private object? CreateClrInstance(Type type, List<object?> args, int line, int column)
+            {
+                var ctors = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance);
+                if (ctors.Length == 0 && args.Count == 0)
+                {
+                    try { return WrapClrValue(Activator.CreateInstance(type)); }
+                    catch (Exception ex) { throw new RuntimeException($"cs.new failed: {ex.Message}", line, column); }
+                }
+                ConstructorInfo? best = null;
+                object?[]? bestArgs = null;
+                int bestScore = int.MaxValue;
+                foreach (var ctor in ctors)
+                {
+                    if (!TryBuildArguments(ctor.GetParameters(), args, out var convertedArgs, out var score))
+                        continue;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = ctor;
+                        bestArgs = convertedArgs;
+                    }
+                }
+                if (best == null || bestArgs == null)
+                    throw new RuntimeException($"cs.new: no matching constructor for '{type.FullName ?? type.Name}'", line, column);
+
+                try
+                {
+                    var instance = best.Invoke(bestArgs);
+                    return WrapClrValue(instance);
+                }
+                catch (TargetInvocationException tie) when (tie.InnerException != null)
+                {
+                    throw new RuntimeException($"cs.new failed: {tie.InnerException.Message}", line, column);
+                }
+                catch (Exception ex)
+                {
+                    throw new RuntimeException($"cs.new failed: {ex.Message}", line, column);
+                }
+            }
+
+            private bool TryBuildArguments(ParameterInfo[] parameters, List<object?> args, out object?[]? convertedArgs, out int score)
+            {
+                convertedArgs = null;
+                score = 0;
+                var converted = new object?[parameters.Length];
+                int argIndex = 0;
+
+                for (int i = 0; i < parameters.Length; i++)
+                {
+                    var p = parameters[i];
+                    bool isParamsArray = i == parameters.Length - 1 && p.GetCustomAttribute<ParamArrayAttribute>() != null;
+                    if (isParamsArray)
+                    {
+                        var elemType = p.ParameterType.GetElementType() ?? typeof(object);
+                        int remaining = args.Count - argIndex;
+                        if (remaining < 0) remaining = 0;
+                        var arr = Array.CreateInstance(elemType, remaining);
+                        for (int j = 0; j < remaining; j++)
+                        {
+                            if (!TryConvertArg(args[argIndex + j], elemType, out var conv, out var convScore))
+                                return false;
+                            score += convScore;
+                            arr.SetValue(conv, j);
+                        }
+                        converted[i] = arr;
+                        argIndex = args.Count;
+                        continue;
+                    }
+
+                    if (argIndex >= args.Count)
+                    {
+                        if (p.HasDefaultValue)
+                        {
+                            converted[i] = p.DefaultValue;
+                            score += 3;
+                            continue;
+                        }
+                        return false;
+                    }
+
+                    if (!TryConvertArg(args[argIndex], p.ParameterType, out var convertedArg, out var argScore))
+                        return false;
+                    converted[i] = convertedArg;
+                    score += argScore;
+                    argIndex++;
+                }
+
+                if (argIndex < args.Count) return false;
+                convertedArgs = converted;
+                return true;
+            }
+
+            private object? UnwrapClrValue(object? value)
+            {
+                return value switch
+                {
+                    ClrInstanceHandle clrInst => clrInst.Instance,
+                    ClrTypeHandle clrType => clrType.Type,
+                    ClrNamespace clrNs => TryResolveClrTypeFromValue(clrNs) ?? value,
+                    _ => value
+                };
+            }
+
+            private bool TryConvertInstanceValue(InstanceValue inst, Type targetType, out object? converted, out int score)
+            {
+                converted = null;
+                score = 0;
+
+                if (typeof(IDynamicMetaObjectProvider).IsAssignableFrom(targetType))
+                {
+                    var expando = new ExpandoObject();
+                    var dict = (IDictionary<string, object?>)expando;
+                    foreach (var kv in inst.InstanceFields)
+                    {
+                        dict[kv.Key] = UnwrapClrValue(kv.Value);
+                    }
+                    converted = expando;
+                    score = 2;
+                    return true;
+                }
+
+                if (TryConvertInstanceToDictionary(inst, targetType, out converted, out score))
+                    return true;
+
+                return false;
+            }
+
+            private bool TryConvertInstanceToDictionary(InstanceValue inst, Type targetType, out object? converted, out int score)
+            {
+                converted = null;
+                score = 0;
+
+                if (targetType.IsGenericType)
+                {
+                    var def = targetType.GetGenericTypeDefinition();
+                    if (def == typeof(Dictionary<,>) || def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>))
+                    {
+                        var keyType = targetType.GetGenericArguments()[0];
+                        var valueType = targetType.GetGenericArguments()[1];
+                        if (keyType != typeof(string)) return false;
+
+                        var dictType = typeof(Dictionary<,>).MakeGenericType(keyType, valueType);
+                        var dict = (IDictionary)Activator.CreateInstance(dictType)!;
+                        foreach (var kv in inst.InstanceFields)
+                        {
+                            object? convertedValue;
+                            int convertedScore;
+                            if (!TryConvertArg(kv.Value, valueType, out convertedValue, out convertedScore))
+                            {
+                                convertedValue = UnwrapClrValue(kv.Value);
+                                convertedScore = 2;
+                            }
+                            score += convertedScore;
+                            dict[kv.Key] = convertedValue;
+                        }
+                        converted = dict;
+                        score += 2;
+                        return true;
+                    }
+                }
+
+                if (typeof(IDictionary).IsAssignableFrom(targetType))
+                {
+                    var dict = new Dictionary<string, object?>();
+                    foreach (var kv in inst.InstanceFields)
+                    {
+                        dict[kv.Key] = UnwrapClrValue(kv.Value);
+                    }
+                    converted = dict;
+                    score = 2;
+                    return true;
+                }
+
+                return false;
+            }
+
+            private bool TryConvertArg(object? value, Type targetType, out object? converted, out int score)
+            {
+                converted = null;
+                score = 0;
+
+                value = UnwrapClrValue(value);
+
+                if (value is InstanceValue inst && TryConvertInstanceValue(inst, targetType, out converted, out score))
+                    return true;
+
+                if (value == null)
+                {
+                    if (!targetType.IsValueType || Nullable.GetUnderlyingType(targetType) != null)
+                        return true;
+                    return false;
+                }
+
+                if (targetType == typeof(Type))
+                {
+                    if (value is Type t)
+                    {
+                        converted = t;
+                        return true;
+                    }
+                    if (value is string s)
+                    {
+                        var resolved = ResolveClrType(s);
+                        if (resolved != null)
+                        {
+                            converted = resolved;
+                            score = 1;
+                            return true;
+                        }
+                    }
+                }
+
+                var valueType = value.GetType();
+                if (targetType.IsAssignableFrom(valueType))
+                {
+                    converted = value;
+                    return true;
+                }
+
+                var nullableUnderlying = Nullable.GetUnderlyingType(targetType);
+                if (nullableUnderlying != null)
+                {
+                    if (TryConvertArg(value, nullableUnderlying, out var inner, out var innerScore))
+                    {
+                        converted = inner;
+                        score = innerScore + 1;
+                        return true;
+                    }
+                }
+
+                if (targetType.IsEnum)
+                {
+                    try
+                    {
+                        if (value is string es)
+                        {
+                            converted = Enum.Parse(targetType, es, true);
+                            score = 1;
+                            return true;
+                        }
+                        if (IsNumeric(value))
+                        {
+                            converted = Enum.ToObject(targetType, Convert.ToInt64(value));
+                            score = 1;
+                            return true;
+                        }
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+                }
+
+                if (targetType == typeof(string))
+                {
+                    converted = value.ToString() ?? "";
+                    score = 1;
+                    return true;
+                }
+
+                if (targetType == typeof(char))
+                {
+                    if (value is char c)
+                    {
+                        converted = c;
+                        return true;
+                    }
+                    if (value is string cs && cs.Length > 0)
+                    {
+                        converted = cs[0];
+                        score = 1;
+                        return true;
+                    }
+                    if (IsNumeric(value))
+                    {
+                        converted = (char)Convert.ToInt32(value);
+                        score = 1;
+                        return true;
+                    }
+                }
+
+                if (targetType == typeof(bool))
+                {
+                    if (value is bool b)
+                    {
+                        converted = b;
+                        return true;
+                    }
+                    if (IsNumeric(value))
+                    {
+                        converted = Convert.ToInt64(value) != 0;
+                        score = 1;
+                        return true;
+                    }
+                    if (value is string bs && bool.TryParse(bs, out var bv))
+                    {
+                        converted = bv;
+                        score = 1;
+                        return true;
+                    }
+                }
+
+                if (IsNumericType(targetType))
+                {
+                    try
+                    {
+                        converted = Convert.ChangeType(value, targetType);
+                        score = 1;
+                        return true;
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+                }
+
+                if (TryConvertEnumerable(value, targetType, out var enumConverted, out var enumScore))
+                {
+                    converted = enumConverted;
+                    score = enumScore;
+                    return true;
+                }
+
+                return false;
+            }
+
+            private bool TryConvertEnumerable(object? value, Type targetType, out object? converted, out int score)
+            {
+                converted = null;
+                score = 0;
+
+                object?[]? items = value switch
+                {
+                    object?[] arr => arr,
+                    List<object?> list => list.ToArray(),
+                    _ => null
+                };
+                if (items == null) return false;
+
+                if (targetType.IsArray)
+                {
+                    var elemType = targetType.GetElementType() ?? typeof(object);
+                    var arr = Array.CreateInstance(elemType, items.Length);
+                    for (int i = 0; i < items.Length; i++)
+                    {
+                        if (!TryConvertArg(items[i], elemType, out var convertedItem, out var convScore))
+                            return false;
+                        score += convScore;
+                        arr.SetValue(convertedItem, i);
+                    }
+                    converted = arr;
+                    score += 1;
+                    return true;
+                }
+
+                if (targetType.IsGenericType)
+                {
+                    var def = targetType.GetGenericTypeDefinition();
+                    if (def == typeof(IEnumerable<>) || def == typeof(IList<>) || def == typeof(ICollection<>) ||
+                        def == typeof(IReadOnlyList<>) || def == typeof(IReadOnlyCollection<>) || def == typeof(List<>))
+                    {
+                        var elemType = targetType.GetGenericArguments()[0];
+                        var listType = typeof(List<>).MakeGenericType(elemType);
+                        var list = (System.Collections.IList)Activator.CreateInstance(listType)!;
+                        for (int i = 0; i < items.Length; i++)
+                        {
+                            if (!TryConvertArg(items[i], elemType, out var convertedItem, out var convScore))
+                                return false;
+                            score += convScore;
+                            list.Add(convertedItem);
+                        }
+                        converted = list;
+                        score += 1;
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private static bool IsNumeric(object value)
+            {
+                var tc = Type.GetTypeCode(value.GetType());
+                return tc == TypeCode.Byte || tc == TypeCode.SByte || tc == TypeCode.Int16 || tc == TypeCode.UInt16 ||
+                       tc == TypeCode.Int32 || tc == TypeCode.UInt32 || tc == TypeCode.Int64 || tc == TypeCode.UInt64 ||
+                       tc == TypeCode.Single || tc == TypeCode.Double || tc == TypeCode.Decimal;
+            }
+
+            private static bool IsNumericType(Type type)
+            {
+                var tc = Type.GetTypeCode(type);
+                return tc == TypeCode.Byte || tc == TypeCode.SByte || tc == TypeCode.Int16 || tc == TypeCode.UInt16 ||
+                       tc == TypeCode.Int32 || tc == TypeCode.UInt32 || tc == TypeCode.Int64 || tc == TypeCode.UInt64 ||
+                       tc == TypeCode.Single || tc == TypeCode.Double || tc == TypeCode.Decimal;
+            }
+
+            private object? WrapClrValue(object? value)
+            {
+                if (value == null) return null;
+                if (value is ClrInstanceHandle || value is ClrTypeHandle || value is ClrNamespace) return value;
+                if (value is Type t) return new ClrTypeHandle(t);
+                if (value is string || value is bool) return value;
+                if (value is char c) return c;
+
+                switch (Type.GetTypeCode(value.GetType()))
+                {
+                    case TypeCode.Byte:
+                    case TypeCode.SByte:
+                    case TypeCode.Int16:
+                    case TypeCode.UInt16:
+                    case TypeCode.Int32:
+                    case TypeCode.UInt32:
+                    case TypeCode.Int64:
+                    case TypeCode.UInt64:
+                        try { return Convert.ToInt64(value); }
+                        catch { return Convert.ToDouble(value); }
+                    case TypeCode.Single:
+                    case TypeCode.Double:
+                    case TypeCode.Decimal:
+                        return Convert.ToDouble(value);
+                }
+
+                if (value is Array arr)
+                {
+                    var outArr = new object?[arr.Length];
+                    for (int i = 0; i < arr.Length; i++)
+                    {
+                        outArr[i] = WrapClrValue(arr.GetValue(i));
+                    }
+                    return outArr;
+                }
+
+                return new ClrInstanceHandle(value);
+            }
+
+            private byte[] SendHttpBytes(HttpMethod method, string url, string? body, string? contentType, int timeoutMs, int line, int column, out string? charset)
+            {
+                charset = null;
+                if (string.IsNullOrWhiteSpace(url))
+                    throw new RuntimeException("net: url is required", line, column);
+
+                using var req = new HttpRequestMessage(method, url);
+                if (body != null)
+                {
+                    var media = string.IsNullOrWhiteSpace(contentType) ? "text/plain" : contentType;
+                    req.Content = new StringContent(body, Encoding.UTF8, media);
+                }
+
+                var effectiveTimeout = NormalizeTimeoutMs(timeoutMs, 10000);
+                using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(effectiveTimeout));
+                try
+                {
+                    using var resp = _httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).GetAwaiter().GetResult();
+                    resp.EnsureSuccessStatusCode();
+                    charset = resp.Content.Headers.ContentType?.CharSet;
+                    return resp.Content.ReadAsByteArrayAsync(cts.Token).GetAwaiter().GetResult();
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new RuntimeException($"net request timed out after {effectiveTimeout} ms", line, column);
+                }
+                catch (Exception ex)
+                {
+                    throw new RuntimeException($"net.{method.Method.ToLowerInvariant()} failed: {ex.Message}", line, column);
+                }
+            }
+
+            private string SendHttpText(HttpMethod method, string url, string? body, string? contentType, int timeoutMs, int line, int column)
+            {
+                var data = SendHttpBytes(method, url, body, contentType, timeoutMs, line, column, out var charset);
+                var encoding = Encoding.UTF8;
+                if (!string.IsNullOrWhiteSpace(charset))
+                {
+                    try { encoding = Encoding.GetEncoding(charset!); }
+                    catch { }
+                }
+                return encoding.GetString(data);
+            }
+
+            private static object?[] BytesToArray(byte[] data)
+            {
+                var arr = new object?[data.Length];
+                for (int i = 0; i < data.Length; i++) arr[i] = (long)data[i];
+                return arr;
+            }
+
+            private static int NormalizeTimeoutMs(int raw, int fallback)
+            {
+                if (raw <= 0) return fallback;
+                if (raw > 120000) return 120000;
+                return raw;
             }
 
             private object? EvalBinary(string op, object? left, object? right)

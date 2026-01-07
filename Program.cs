@@ -505,6 +505,11 @@ namespace C_Hyphen
                     Console.WriteLine(asm);
                 }
             }
+            else if (upperInput.StartsWith("CS-F "))
+            {
+                var tail = trimmed.Substring(5).Trim();
+                EmitCSharp(tail);
+            }
             else if (upperInput == "HELP" || upperInput == "--HELP" || upperInput == "-H")
             {
                 PrintHelp();
@@ -594,6 +599,74 @@ namespace C_Hyphen
                 else
                 {
                     Console.WriteLine(asm);
+                }
+            }
+            catch (ParseException pe) { PrintError(pe, src); }
+            catch (RuntimeException re) { PrintError(re, src); }
+            catch (Exception ex) { PrintError(ex, src); }
+        }
+
+        static void EmitCSharp(string tail)
+        {
+            var parts = SplitArgsPreserveQuotes(tail);
+            string? remaining = null;
+            string? fileArg = null;
+            string? outArg = null;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var p = parts[i];
+                if (string.Equals(p, "-fi", StringComparison.OrdinalIgnoreCase) && i + 1 < parts.Count)
+                {
+                    fileArg = parts[++i];
+                }
+                else if (string.Equals(p, "-out", StringComparison.OrdinalIgnoreCase) && i + 1 < parts.Count)
+                {
+                    outArg = parts[++i];
+                }
+                else
+                {
+                    remaining = remaining == null ? p : remaining + " " + p;
+                }
+            }
+
+            string src;
+            if (!string.IsNullOrEmpty(fileArg))
+            {
+                var fp = ExpandPath(Unquote(fileArg));
+                if (!File.Exists(fp))
+                {
+                    Console.WriteLine($"cs-f: file not found: {fileArg}");
+                    Log($"cs-f: file not found: {fileArg}");
+                    return;
+                }
+                src = File.ReadAllText(fp);
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(remaining) && File.Exists(remaining)) src = File.ReadAllText(remaining);
+                else if (!string.IsNullOrEmpty(remaining) && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining))) src = File.ReadAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), remaining));
+                else src = remaining ?? string.Empty;
+            }
+
+            try
+            {
+                var toks = new List<Token>();
+                Lexer.AddTokens(src, toks);
+                var prog = Parser.ParseProgramFromTokens(toks, src);
+                if (prog == null) return;
+
+                var transpiler = new C_Hyphen.Codegen.CSharpTranspiler();
+                var cs = transpiler.Emit(prog);
+
+                if (!string.IsNullOrEmpty(outArg))
+                {
+                    var outPath = ExpandPath(Unquote(outArg));
+                    File.WriteAllText(outPath, cs);
+                    Console.WriteLine($"cs-f: wrote C# to {outPath}");
+                }
+                else
+                {
+                    Console.WriteLine(cs);
                 }
             }
             catch (ParseException pe) { PrintError(pe, src); }
@@ -837,6 +910,7 @@ namespace C_Hyphen
             Console.WriteLine("  run-asm <asm|file>         - Assemble + run raw ARM64 assembly");
             Console.WriteLine("  asm-f <code|file> [-out p] - Emit ARM64 assembly (optionally write to file)");
             Console.WriteLine("  ir-f <code|file>           - Emit ARM64 assembly for code");
+            Console.WriteLine("  cs-f <code|file> [-out p]  - Emit C# source (transpiler preview)");
             Console.WriteLine("  lxr-f/index-f/insect-f     - Lexer/parse commands with optional --out");
             Console.WriteLine("  using/import \"file\"        - Import and execute another file");
             Console.WriteLine("  diag [args]                - Run diagnostics script");

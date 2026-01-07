@@ -270,6 +270,10 @@ namespace C_Hyphen
         }
 
         private bool IsTypeKeyword(string v) => TokenDictionaries.Keywords.Contains(v) && TypeKeywords.Contains(v);
+        private static bool IsIdentifierLike(Token? token)
+        {
+            return token != null && (token.Type == TokenType.Identifier || token.Type == TokenType.Keyword);
+        }
 
         private void Error(string message, Token? token)
         {
@@ -671,7 +675,7 @@ namespace C_Hyphen
             
             var typeTok = _ts.Next();
             var idTok = _ts.Peek();
-            if (idTok != null && idTok.Type == TokenType.Identifier)
+            if (IsIdentifierLike(idTok))
             {
                 _ts.Next();
                 var _la = _ts.Peek();
@@ -690,7 +694,7 @@ namespace C_Hyphen
                             break;
                         }
                         var pNameTok = _ts.Next();
-                        if (pNameTok == null || pNameTok.Type != TokenType.Identifier)
+                        if (!IsIdentifierLike(pNameTok))
                         {
                             Error("expected parameter name", pNameTok);
                             Synchronize();
@@ -772,7 +776,51 @@ namespace C_Hyphen
         {
             var tk = _ts.Next(); 
             bool isConst = string.Equals(tk?.Value, "const", StringComparison.OrdinalIgnoreCase) || string.Equals(tk?.Value, "cost", StringComparison.OrdinalIgnoreCase);
-            var idTok = _ts.Peek(); if (idTok != null && idTok.Type == TokenType.Identifier) _ts.Next();
+
+            var idTok = _ts.Peek();
+            if (IsIdentifierLike(idTok))
+            {
+                var possibleFuncParen = _ts.Peek(1);
+                if (!isConst && possibleFuncParen != null && possibleFuncParen.Value == "(")
+                {
+                    _ts.Next(); 
+                    _ts.Next(); 
+
+                    var parameters = new List<Param>();
+                    while (true)
+                    {
+                        var _pk = _ts.Peek(); if (_pk == null || _pk.Value == ")") break;
+                        var pTypeName = ReadTypeName();
+                        var pNameTok = _ts.Next();
+                        if (!IsIdentifierLike(pNameTok))
+                        {
+                            Error("expected parameter name", pNameTok);
+                            Synchronize();
+                            break;
+                        }
+                        parameters.Add(new Param(pTypeName, pNameTok.Value, pNameTok.Line, pNameTok.Column));
+                        var _pcomma = _ts.Peek(); if (_pcomma != null && _pcomma.Value == ",") _ts.Next();
+                    }
+                    _ts.Match(TokenType.Punctuator, ")");
+
+                    Stmt? body = null;
+                    var nextTok = _ts.Peek();
+                    if (nextTok != null && nextTok.Value == "{")
+                    {
+                        body = ParseBlock();
+                    }
+                    else
+                    {
+                        Error("expected function body", nextTok);
+                    }
+
+                    var func = new FunctionDecl(null, "var", idTok.Value, parameters, body, idTok.Line, idTok.Column);
+                    SetEndFromPrevious(func);
+                    return func;
+                }
+
+                _ts.Next(); 
+            }
             int? arraySize = null;
             if (_ts.Peek()?.Value == "[")
             {
@@ -839,7 +887,7 @@ namespace C_Hyphen
             
             var typeName = ReadTypeName();
             var idTok = _ts.Peek();
-            if (idTok != null && idTok.Type == TokenType.Identifier)
+            if (IsIdentifierLike(idTok))
             {
                 _ts.Next();
                 
@@ -854,7 +902,7 @@ namespace C_Hyphen
                         var _pk = _ts.Peek(); if (_pk == null || _pk.Value == ")") break;
                         var pTypeName = ReadTypeName();
                         var pNameTok = _ts.Next();
-                        if (pNameTok == null || pNameTok.Type != TokenType.Identifier)
+                        if (!IsIdentifierLike(pNameTok))
                         {
                             Error("expected parameter name", pNameTok);
                             Synchronize();
@@ -1011,7 +1059,7 @@ namespace C_Hyphen
                 return null;
             }
 
-            if (t.Type == TokenType.Identifier)
+            if (t.Type == TokenType.Identifier || t.Type == TokenType.Keyword)
             {
                 var id = t.Value;
                 _ts.Next();
@@ -1041,7 +1089,7 @@ namespace C_Hyphen
                 {
                     _ts.Next();
                     var id = _ts.Peek();
-                    if (id != null && id.Type == TokenType.Identifier)
+                    if (id != null && (id.Type == TokenType.Identifier || id.Type == TokenType.Keyword))
                     {
                         _ts.Next();
                         expr = new MemberAccessExpr(expr, id.Value);
