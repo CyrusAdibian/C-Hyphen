@@ -261,13 +261,13 @@ fn is_ident_part(c: char) -> bool { c.is_ascii_alphanumeric() || c == '_' || c =
 fn is_keyword(s: &str) -> bool {
     const KEYWORDS: &[&str] = &[
         "if","else","for","while","return","class","public","private","protected","static",
-        "void","int","float","double","bool","string","new","this","null","true","false",
-        "import","package","try","catch","finally","throw","switch","case","default","break",
-        "continue","Inject","enum","interface","abstract","final","const","var","let","cost",
-        "function","async","await","yield","extends","implements","super","debugger","mut",
-        "Insert","func","IsAsync","Using","Any","endl","Unique","Shared","System","out",
-        "long","short","byte","uint","ulong","ushort","sbyte","decimal","char","character",
-        "text","object","dynamic","unit","boolean"
+            "void","int","float","double","bool","string","new","this","null","true","false",
+            "import","package","try","catch","finally","throw","switch","case","default","break",
+            "continue","Inject","enum","interface","abstract","final","const","var","let","cost",
+            "function","async","await","yield","extends","implements","super","debugger","mut",
+            "init","Insert","func","IsAsync","Using","using","Any","endl", "Unique", "Shared", "System", "out",
+            "long","short","byte","uint","ulong","ushort","sbyte","decimal","char","character",
+            "text","object","dynamic","unit","boolean","&Mut"
     ];
     KEYWORDS.contains(&s)
 }

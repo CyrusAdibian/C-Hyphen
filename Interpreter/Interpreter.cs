@@ -442,7 +442,10 @@ namespace C_Hyphen
 
             private object? EvalCall(CallExpr call)
             {
-                
+                if (call.Callee == "init")
+                {
+                    System.Console.WriteLine("detected");
+                }
                 if (call.Callee == "print")
                 {
                     foreach (var arg in call.Args)

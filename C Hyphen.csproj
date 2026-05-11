@@ -20,6 +20,11 @@
         <None Include="Binary/libchbinary.*" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Remove=".scc/CSS/**/*.cs" />
+        <Compile Include=".scc/CSS/**/*.cs" />
+    </ItemGroup>
+
         <ItemGroup>
             <!-- Exclude tests folder from main build (tests are separate project) -->
             <Compile Remove="tests\**\*.cs" />

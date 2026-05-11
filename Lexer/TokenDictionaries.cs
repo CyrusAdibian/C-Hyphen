@@ -7,6 +7,7 @@ namespace C_Hyphen
             [">>>="] = "UNSIGNED_RIGHT_SHIFT_ASSIGN",
             [">>="] = "RIGHT_SHIFT_ASSIGN",
             ["<<="] = "LEFT_SHIFT_ASSIGN",
+            ["::"] = "DDot_Type_ASSIGN",
             ["+="] = "PLUS_ASSIGN",
             ["-="] = "MINUS_ASSIGN",
             ["*="] = "MULTIPLY_ASSIGN",
@@ -68,9 +69,9 @@ namespace C_Hyphen
             "import","package","try","catch","finally","throw","switch","case","default","break",
             "continue","Inject","enum","interface","abstract","final","const","var","let","cost",
             "function","async","await","yield","extends","implements","super","debugger","mut",
-                "Insert","func","IsAsync","Using","using","Any","endl", "Unique", "Shared", "System", "out",
+            "init","Insert","func","IsAsync","Using","using","Any","endl", "Unique", "Shared", "System", "out",
             "long","short","byte","uint","ulong","ushort","sbyte","decimal","char","character",
-            "text","object","dynamic","unit","boolean"
+            "text","object","dynamic","unit","boolean","&Mut"
         };
     }
 }

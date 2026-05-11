@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.IO;
+using System.Security.Cryptography.X509Certificates;
 
 namespace C_Hyphen
 {
@@ -82,6 +83,8 @@ namespace C_Hyphen
                     case "import": return ParseImport();
                     case "package": return ParseImport();
                     case "const":
+                    case "init":
+                    return ParseInitLike();
                     case "var":
                     case "let":
                     return ParseVarLike();
@@ -851,7 +854,45 @@ namespace C_Hyphen
             if (isConst && init == null) Error("const requires initializer", idTok);
             return decl;
         }
-
+        private Stmt? ParseInitLike()
+        {
+            
+            var tk = _ts.Next(); 
+            bool isConst = string.Equals(tk?.Value, "init:", StringComparison.OrdinalIgnoreCase);
+                        
+            if (_ts.Peek != null && _ts.Peek().Value == "\n") _ts.Next();
+            Expr? init = null;
+            var _ = _ts.Peek();
+            while(_.Value == "\t"){
+                var idTok = _ts.Peek(); if (idTok != null && idTok.Type == TokenType.Identifier) _ts.Next();
+                _ = idTok;
+                if (_ts.Peek()?.Value == "::") { _ts.Next(); }
+                if (_ts.Peek()?.Value == "int" || _ts.Peek()?.Value == "string" ||
+                    _ts.Peek()?.Value == "float" || _ts.Peek()?.Value == "char" ||
+                    _ts.Peek()?.Value == "double") _ts.Next();
+                if (_ts.Peek()?.Value == "=") { _ts.Next(); init = ParseExpression(); }
+                else
+                {
+                    var peek = _ts.Peek();
+                    if (peek != null && (peek.Type == TokenType.Literal || (peek.Value != "," && peek.Value != ")" && peek.Type != TokenType.Punctuator)))
+                    {
+                        Error("expected '=' or ',' after declaration", peek);
+                        Synchronize();
+                        return null;
+                    }
+                }
+                if (_ts.Peek()?.Value == ",") {
+                    _ts.Next(); }
+                else { break; }
+            }
+            
+            if (_ == null) return null;
+            var decl = new VarDecl("var", _.Value, init, isConst, null);
+            decl.Line = _.Line; decl.Column = _.Column; decl.EndLine = _.EndLine; decl.EndColumn = _.EndColumn;
+            SetEndFromPrevious(decl);
+            if (isConst && init == null) Error("const requires initializer", _);
+            return decl;
+        }
         private Stmt? ParseFunctionLike(List<string>? modifiers)
         {
             var tk = _ts.Next(); 
